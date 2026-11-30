@@ -179,6 +179,7 @@ STRICT RULES
 - Title: catchy, curiosity-driven, max 70 characters, no clickbait lies{', end it with #Shorts' if mode == 'short' else ''}.
 - Description: 2-3 engaging sentences + a subscribe line + 5 relevant hashtags.
 - Tags: 15 relevant search tags.
+- THUMBNAIL (very important for clicks): thumb_text = 2 to 4 shocking words in CAPITALS that create huge curiosity, like "IT SHOOTS BLOOD", "NEVER TOUCH THIS", "IT FREEZES SOLID". It must be TRUE to the video (curiosity, not lies). thumb_prompt = one dramatic image: extreme close-up of the real animal (common + scientific name) at the most shocking moment of the story, intense eyes looking at the camera, dramatic lighting, simple background, the animal filling most of the frame.
 
 Return ONLY valid JSON in this exact shape:
 {{
@@ -186,6 +187,8 @@ Return ONLY valid JSON in this exact shape:
   "title": "...",
   "description": "...",
   "tags": ["...", "..."],
+  "thumb_text": "2-4 WORDS",
+  "thumb_prompt": "...",
   "scenes": [{{"text": "narration", "image_prompt": "visual description"}}]
 }}"""
     data = gemini(prompt)
@@ -203,6 +206,8 @@ def fake_script(mode):
         "title": "Test: This Frog Can Freeze Solid and Come Back to Life! #Shorts",
         "description": "Test description.\nSubscribe for more!\n#animals #facts",
         "tags": ["animal facts", "wood frog"],
+        "thumb_text": "THIS FROG FREEZES SOLID",
+        "thumb_prompt": "a frog",
         "scenes": [{"text": f"Scene number {i + 1}. The wood frog can freeze solid in winter "
                             f"and wake up again in spring!", "image_prompt": "a frog"}
                    for i in range(n)],
@@ -467,6 +472,155 @@ def caption_track(text, timings, total, W, H, p, prefix, show_brand):
     return out
 
 
+# ----------------------------------------------------------------- thumbnail
+THUMB_FONT_URL = "https://github.com/google/fonts/raw/main/ofl/anton/Anton-Regular.ttf"
+
+
+def thumb_font(size):
+    """Anton = the heavy condensed font most big YouTube thumbnails use.
+    Downloaded once (free Google Font); falls back to DejaVu Bold."""
+    local = ROOT / "fonts" / "Anton-Regular.ttf"
+    for f in [local, Path("/usr/share/fonts/truetype/google-fonts/ofl/anton/Anton-Regular.ttf")]:
+        if f.exists():
+            return ImageFont.truetype(str(f), size)
+    if not TEST_MODE:
+        try:
+            r = requests.get(THUMB_FONT_URL, timeout=60)
+            if r.status_code == 200 and len(r.content) > 10000:
+                local.parent.mkdir(exist_ok=True)
+                local.write_bytes(r.content)
+                return ImageFont.truetype(str(local), size)
+        except Exception as e:
+            log("  font download failed", e)
+    return load_font(int(size * 0.8))
+
+
+def _text_layer(text, font, fill, box=None, pad=(34, 14), stroke=0, shadow=True):
+    """One line of thumbnail text on its own transparent layer (optionally on a coloured box)."""
+    tmp = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
+    l, t, r, b = tmp.textbbox((0, 0), text, font=font, stroke_width=stroke)
+    w, h = r - l, b - t
+    px, py = pad if box else (stroke + 12, stroke + 12)
+    layer = Image.new("RGBA", (w + px * 2 + 20, h + py * 2 + 20), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    if box:
+        d.rectangle([10 + 8, 10 + 10, 10 + w + px * 2 + 8, 10 + h + py * 2 + 10], fill=(0, 0, 0, 140))
+        d.rectangle([10, 10, 10 + w + px * 2, 10 + h + py * 2], fill=box)
+    elif shadow:
+        d.text((10 + px - l + 7, 10 + py - t + 9), text, font=font, fill=(0, 0, 0, 200),
+               stroke_width=stroke, stroke_fill=(0, 0, 0, 200))
+    d.text((10 + px - l, 10 + py - t), text, font=font, fill=fill,
+           stroke_width=stroke, stroke_fill=(0, 0, 0))
+    return layer
+
+
+def _split_lines(words, max_lines=3):
+    if len(words) <= 2:
+        return [" ".join(words)]
+    if len(words) == 3:
+        return [" ".join(words[:1]), " ".join(words[1:])] if len(words[0]) > 4 \
+            else [" ".join(words[:2]), words[2]]
+    if len(words) == 4:
+        return [" ".join(words[:2]), " ".join(words[2:])]
+    return [" ".join(words[:2]), " ".join(words[2:4]), " ".join(words[4:])][:max_lines]
+
+
+def make_thumbnail(data, mode, fallback_img, seed):
+    """Professional thumbnail:
+       - its own AI image, composed with empty space for the text
+       - cinematic colour grade + dark gradient behind the text
+       - huge Anton font, last line on a tilted yellow box (the 'punch' words)."""
+    from PIL import ImageEnhance
+    short = mode == "short"
+    W, H = (1080, 1920) if short else (1280, 720)
+    p = PROFILES[mode]
+    raw = WORK / "thumb_raw.jpg"
+    prompt = data.get("thumb_prompt") or data["scenes"][0]["image_prompt"]
+    if short:
+        prompt += (", the animal big in the LOWER two thirds of the frame, calm dark blurred "
+                   "background in the top third (empty space for a title)")
+    else:
+        prompt += (", the animal big on the RIGHT half of the frame looking at the camera, "
+                   "dark blurred empty background on the left half (space for a title)")
+    prompt += (", cinematic movie poster lighting, rim light around the animal, "
+               "high contrast, vivid saturated colours, razor sharp eyes")
+    if TEST_MODE:
+        fake_image(raw, p["gen_w"], p["gen_h"], 3)
+        ok = True
+    else:
+        ok = get_image(prompt, raw, p["gen_w"], p["gen_h"], seed, p["ratio"])
+    base = WORK / "thumb_base.jpg"
+    fit_cover(raw if ok else fallback_img, W, H, base)
+    img = Image.open(base).convert("RGB")
+
+    # cinematic grade: punchy colour, contrast, a little warmth, sharp
+    img = ImageEnhance.Color(img).enhance(1.35)
+    img = ImageEnhance.Contrast(img).enhance(1.18)
+    r_, g_, b_ = img.split()
+    img = Image.merge("RGB", (r_.point(lambda v: min(255, int(v * 1.05))), g_,
+                              b_.point(lambda v: int(v * 0.95))))
+    img = img.filter(ImageFilter.UnsharpMask(radius=3, percent=90, threshold=2))
+
+    # dark gradient where the text goes + soft vignette
+    grad = Image.new("L", (W, H), 0)
+    gd = ImageDraw.Draw(grad)
+    if short:
+        for y in range(int(H * 0.45)):
+            gd.line([(0, y), (W, y)], fill=int(215 * (1 - y / (H * 0.45)) ** 1.3))
+    else:
+        for x in range(int(W * 0.62)):
+            gd.line([(x, 0), (x, H)], fill=int(225 * (1 - x / (W * 0.62)) ** 1.2))
+    img = Image.composite(Image.new("RGB", (W, H), (0, 0, 0)), img, grad)
+    vig = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(vig).ellipse([-W * 0.2, -H * 0.12, W * 1.2, H * 1.12], fill=255)
+    vig = vig.filter(ImageFilter.GaussianBlur(min(W, H) // 5))
+    img = Image.composite(img, Image.new("RGB", (W, H), (0, 0, 0)), vig).convert("RGBA")
+
+    # ---- text
+    text = (data.get("thumb_text") or data["title"]).upper().replace("#SHORTS", "")
+    words = re.sub(r"[^A-Z0-9'!?% ]", " ", text).split()[:6]
+    lines = _split_lines(words)
+    area_w = W * 0.88 if short else W * 0.56
+    size = 260 if short else 150
+    while True:
+        font = thumb_font(size)
+        widths = [ImageDraw.Draw(img).textlength(l, font=font) for l in lines]
+        if max(widths) + 80 <= area_w or size <= 60:
+            break
+        size -= 6
+    stroke = max(4, size // 22)
+    layers = []
+    for i, line in enumerate(lines):
+        last = i == len(lines) - 1 and len(lines) > 1
+        if last:   # punch line: black text on a yellow box, tilted
+            lay = _text_layer(line, font, (15, 15, 15), box=CAPTION_HIGHLIGHT + (255,))
+            lay = lay.rotate(3, resample=Image.BICUBIC, expand=True)
+        else:
+            lay = _text_layer(line, font, (255, 255, 255), stroke=stroke)
+        layers.append(lay)
+    total_h = sum(l.height for l in layers) - 18 * (len(layers) - 1)
+    y = int(H * 0.06) if short else int((H - total_h) / 2)
+    for lay in layers:
+        x = int((W - lay.width) / 2) if short else int(W * 0.04)
+        img.alpha_composite(lay, (max(0, x), y))
+        y += lay.height - 18
+
+    out = OUT / "thumbnail.jpg"
+    img.convert("RGB").save(out, quality=95)
+    log("Thumbnail ready:", " / ".join(lines))
+    return out
+
+
+def thumb_clip(thumb, dst, W, H, secs=0.6):
+    """A short still clip of the thumbnail (added to the end of a Short, so you can
+    pick it as the cover frame in the YouTube app)."""
+    run(["ffmpeg", "-y", "-loop", "1", "-i", str(thumb), "-f", "lavfi", "-i",
+         "anullsrc=channel_layout=stereo:sample_rate=44100",
+         "-vf", f"scale={W}:{H},setsar=1,format=yuv420p", "-t", f"{secs}", "-r", str(FPS),
+         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+         "-c:a", "aac", "-b:a", "192k", "-ac", "2", str(dst)])
+
+
 # ----------------------------------------------------------------- 3. voice
 async def _tts(text, path, rate):
     """Edge TTS voice + the start/end time of every spoken word."""
@@ -582,6 +736,13 @@ def build(mode):
         scene_clip(img, caps, aud, clip, W, H, i, dur)
         clips.append(clip)
 
+    log("Making thumbnail...")
+    thumb = make_thumbnail(data, mode, WORK / "img000.jpg", base_seed + 999)
+    if mode == "short" and os.getenv("THUMB_IN_VIDEO", "false").lower() == "true":
+        tclip = WORK / "clip_thumb.mp4"
+        thumb_clip(thumb, tclip, W, H)
+        clips.append(tclip)
+
     lst = WORK / "list.txt"
     lst.write_text("".join(f"file '{c.name}'\n" for c in clips))
     joined = WORK / "joined.mp4"
@@ -597,14 +758,6 @@ def build(mode):
              "-movflags", "+faststart", str(final)])
     else:
         run(["ffmpeg", "-y", "-i", str(joined), "-c", "copy", "-movflags", "+faststart", str(final)])
-
-    # thumbnail for long videos (first scene image + title)
-    if mode == "long":
-        thumb = Image.open(WORK / "img000.jpg").convert("RGB").resize((1280, 720), Image.LANCZOS)
-        cap = WORK / "thumbcap.png"
-        caption_png(data["title"].upper(), 1280, 720, dict(font=78, cap_y=0.5), cap, False)
-        thumb.paste(Image.open(cap), (0, 0), Image.open(cap))
-        thumb.save(OUT / "thumbnail.jpg", quality=92)
 
     tags = [t.strip().lstrip("#") for t in data.get("tags", []) if t.strip()]
     meta = {"mode": mode, "topic": data.get("topic", ""), "title": data["title"][:100],
@@ -641,19 +794,31 @@ def notify(link):
                      "(check TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID secrets)")
     else:
         log("Video is bigger than 49 MB, Telegram bot cannot send it; sending the link only")
-    thumb = OUT / "thumbnail.jpg"
-    if thumb.exists():
-        with open(thumb, "rb") as f:
-            requests.post(f"{api}/sendPhoto", data={"chat_id": TG_CHAT, "caption": "Thumbnail"},
-                          files={"photo": f}, timeout=120)
-    # each piece as its own message so it is easy to copy on the phone
-    msgs = [f"{kind}\nDownload (HD): {link}",
-            "TITLE 👇", meta["title"],
-            "DESCRIPTION 👇", meta["description"],
-            "TAGS 👇", ", ".join(meta["tags"])]
-    for m in msgs:
+    def say(m):
         requests.post(f"{api}/sendMessage", timeout=60,
                       data={"chat_id": TG_CHAT, "text": m[:4000], "disable_web_page_preview": "true"})
+
+    # each piece as its own message so it is easy to copy on the phone
+    for m in [f"{kind}\nDownload (HD): {link}",
+              "TITLE 👇", meta["title"],
+              "DESCRIPTION 👇", meta["description"],
+              "TAGS 👇", ", ".join(meta["tags"])]:
+        say(m)
+
+    # thumbnail: Short = 1080x1920 (9:16), Long = 1280x720 (16:9)
+    thumb = OUT / "thumbnail.jpg"
+    if thumb.exists():
+        size = "1080x1920 (Short)" if meta["mode"] == "short" else "1280x720 (Long)"
+        say("THUMBNAIL 👇")
+        with open(thumb, "rb") as f:
+            requests.post(f"{api}/sendPhoto", data={"chat_id": TG_CHAT, "caption": f"Thumbnail {size}"},
+                          files={"photo": f}, timeout=120)
+        with open(thumb, "rb") as f:   # full quality file, for uploading to YouTube
+            name = "thumbnail_short.jpg" if meta["mode"] == "short" else "thumbnail_long.jpg"
+            requests.post(f"{api}/sendDocument",
+                          data={"chat_id": TG_CHAT,
+                                "caption": "Full quality - YouTube par yahi file upload kijiye"},
+                          files={"document": (name, f, "image/jpeg")}, timeout=120)
 
 
 # ----------------------------------------------------------------- 6. youtube (optional)
