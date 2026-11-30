@@ -2,8 +2,9 @@ name: WildFact Auto Video
 
 on:
   schedule:
-    - cron: "17 2 * * *"     # every day 02:17 UTC (6:17 am Dubai) -> 1 Short
-    - cron: "43 4 * * 0"     # every Sunday 04:43 UTC              -> 1 long video
+    - cron: "43 9 * * *"     # every day 09:43 UTC (1:43 pm Dubai)  -> Short 1 (publish 12 pm New York)
+    - cron: "43 15 * * *"    # every day 15:43 UTC (7:43 pm Dubai)  -> Short 2 (publish 7 pm New York)
+    - cron: "43 4 * * 0"     # every Sunday 04:43 UTC               -> 1 long video
   workflow_dispatch:           # "Run workflow" button for a manual run
     inputs:
       mode:
@@ -83,4 +84,5 @@ jobs:
           git config user.email "bot@users.noreply.github.com"
           git add history.json
           git commit -m "Used topic: $(head -c 60 output/title.txt)" || echo "nothing to commit"
+          git pull --rebase || true
           git push
