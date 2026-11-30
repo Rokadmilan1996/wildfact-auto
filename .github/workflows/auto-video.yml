@@ -1,0 +1,84 @@
+name: WildFact Auto Video
+
+on:
+  schedule:
+    - cron: "17 2 * * *"     # every day 02:17 UTC (6:17 am Dubai) -> 1 Short
+    - cron: "43 4 * * 0"     # every Sunday 04:43 UTC              -> 1 long video
+  workflow_dispatch:           # "Run workflow" button for a manual run
+    inputs:
+      mode:
+        description: "short / long video, or veo = prompts for Google Flow"
+        type: choice
+        options: [short, long, veo]
+        default: short
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wildfact
+  cancel-in-progress: false
+
+jobs:
+  make-video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || (github.event.schedule == '43 4 * * 0' && 'long' || 'short') }}
+      CHANNEL_NAME: "WildFact Official"
+      VEO_CLIPS: ${{ vars.VEO_CLIPS || '5' }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          pip install -q edge-tts requests pillow google-api-python-client google-auth
+          if [ "$MODE" != "veo" ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          fi
+
+      - name: Veo prompts to Telegram
+        if: env.MODE == 'veo'
+        run: python make_video.py veo
+
+      - name: Make image video
+        if: env.MODE != 'veo'
+        env:
+          POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
+        run: python make_video.py "$MODE"
+
+      - name: Save video as a GitHub Release
+        if: env.MODE != 'veo'
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="$MODE-$(date -u +%Y%m%d-%H%M)"
+          FILES="output/video.mp4 output/upload_text.txt"
+          [ -f output/thumbnail.jpg ] && FILES="$FILES output/thumbnail.jpg"
+          gh release create "$TAG" $FILES --title "$(cat output/title.txt)" --notes-file output/upload_text.txt
+          echo "url=https://github.com/${{ github.repository }}/releases/tag/$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Send video to Telegram
+        if: env.MODE != 'veo'
+        run: python make_video.py notify "${{ steps.release.outputs.url }}"
+
+      - name: Upload to YouTube (only after API audit, AUTO_UPLOAD=true)
+        if: env.MODE != 'veo'
+        env:
+          AUTO_UPLOAD: ${{ vars.AUTO_UPLOAD }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: python make_video.py upload
+
+      - name: Remember used topics (no repeats)
+        run: |
+          git config user.name "wildfact-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add history.json
+          git commit -m "Used topic: $(head -c 60 output/title.txt)" || echo "nothing to commit"
+          git push
