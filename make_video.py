@@ -51,6 +51,13 @@ GEMINI_MODELS = [m for m in [
     "gemini-flash-lite-latest",
     "gemini-3.8-flash",
 ] if m]
+# Gemini image models ("Nano Banana"), tried in this order
+GEMINI_IMAGE_MODELS = [m for m in [
+    os.getenv("GEMINI_IMAGE_MODEL", "").strip(),
+    "gemini-3.1-flash-image",
+    "gemini-3.1-flash-image-preview",
+    "gemini-2.5-flash-image",
+] if m]
 POLLI_KEY = os.getenv("POLLINATIONS_API_KEY", "").strip()
 CF_ACCOUNT = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
 CF_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN", "").strip()
@@ -65,15 +72,20 @@ FONT_PATHS = [
 ]
 
 PROFILES = {
+    # cap_y = where the captions sit (0 = top, 1 = bottom); chunk = words shown at once
     "short": dict(W=1080, H=1920, gen_w=768, gen_h=1344, scenes="7 to 9",
-                  words="110 to 140", font=72, cap_y=0.60, aspect="vertical 9:16"),
+                  words="110 to 140", font=88, cap_y=0.74, chunk=3,
+                  aspect="vertical 9:16", ratio="9:16"),
     "long": dict(W=1920, H=1080, gen_w=1344, gen_h=768, scenes="45 to 55",
-                 words="1100 to 1300", font=56, cap_y=0.80, aspect="horizontal 16:9"),
+                 words="1100 to 1300", font=64, cap_y=0.84, chunk=4,
+                 aspect="horizontal 16:9", ratio="16:9"),
 }
 
-IMAGE_STYLE = ("cute colorful 3D cartoon illustration, Pixar-like animal character, "
-               "bright natural lighting, vibrant colors, highly detailed, "
-               "no text, no letters, no watermark")
+IMAGE_STYLE = os.getenv("IMAGE_STYLE", "").strip() or (
+    "ultra realistic wildlife photograph, National Geographic style, anatomically accurate "
+    "real animal, sharp focus on the animal, natural lighting, shallow depth of field, "
+    "rich colors, 4k detail, no text, no letters, no captions, no watermark, no logo")
+CAPTION_HIGHLIGHT = (255, 214, 0)   # yellow colour for the word being spoken
 
 
 def log(*a):
@@ -162,6 +174,7 @@ STRICT RULES
 - Simple, energetic American English. Short sentences. Total narration: {p['words']} words.
 - {p['scenes']} scenes. Each scene: narration of 1-2 sentences (max 28 words).
 - Each scene needs an image_prompt describing exactly what to show for that sentence (the animal, its action, the setting), {p['aspect']} composition, the animal clearly visible. Never ask for text inside the image.
+- EVERY image_prompt must start with the exact common AND scientific name of the real animal (e.g. "Bombardier beetle (Brachinus crepitans)") and describe its true colours, body shape and size, so the picture looks like the real species. Every scene must show something different (close-up, action, habitat, predator, etc.). Avoid abstract objects (glass tubes, diagrams) - always show the real animal or its real habitat.
 - Do NOT repeat these already-used topics: {used}
 - Title: catchy, curiosity-driven, max 70 characters, no clickbait lies{', end it with #Shorts' if mode == 'short' else ''}.
 - Description: 2-3 engaging sentences + a subscribe line + 5 relevant hashtags.
@@ -219,21 +232,68 @@ def cloudflare_image(full, path, seed):
     return False
 
 
-def get_image(prompt, path, gen_w, gen_h, seed):
+def gemini_image(full, path, ratio):
+    """Gemini native image generation ("Nano Banana") with the GEMINI_API_KEY."""
+    import base64
+    for model in GEMINI_IMAGE_MODELS:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        use_cfg = True
+        for attempt in range(3):
+            gen_cfg = {"responseModalities": ["TEXT", "IMAGE"]}
+            if use_cfg:
+                gen_cfg["imageConfig"] = {"aspectRatio": ratio}
+            body = {"contents": [{"parts": [{"text": f"Generate an image ({ratio}): {full}"}]}],
+                    "generationConfig": gen_cfg}
+            try:
+                r = requests.post(url, json=body, timeout=180,
+                                  headers={"x-goog-api-key": GEMINI_KEY})
+                if r.status_code == 400 and use_cfg:
+                    use_cfg = False             # older model: retry without imageConfig
+                    continue
+                if r.status_code in (400, 403, 404):
+                    log(f"  gemini-image {model}: {r.status_code} {r.text[:200]}")
+                    break                       # model not available -> next model
+                if r.status_code == 429:
+                    log(f"  gemini-image {model}: 429 quota/rate limit {r.text[:150]}")
+                    if "PerDay" in r.text or "limit: 0" in r.text:
+                        break                   # daily quota gone -> next model
+                    time.sleep(25 * (attempt + 1))
+                    continue
+                if r.status_code >= 500:
+                    time.sleep(10)
+                    continue
+                r.raise_for_status()
+                parts = r.json()["candidates"][0]["content"]["parts"]
+                for part in parts:
+                    blob = part.get("inlineData") or part.get("inline_data")
+                    if blob and blob.get("data"):
+                        path.write_bytes(base64.b64decode(blob["data"]))
+                        Image.open(path).verify()
+                        log(f"  image by {model}")
+                        return True
+                log(f"  gemini-image {model}: no image in answer, retrying")
+            except Exception as e:
+                log(f"  gemini-image {model} error {e}")
+                time.sleep(5)
+    return False
+
+
+def get_image(prompt, path, gen_w, gen_h, seed, ratio="9:16"):
     full = f"{prompt}, {IMAGE_STYLE}"
-    # 1) Cloudflare first when it is set up (fast and reliable)
+    # 1) Gemini (Nano Banana) - best quality
+    if GEMINI_KEY and gemini_image(full, path, ratio):
+        return True
+    log("  Gemini image failed, trying backup generators")
+    # 2) Cloudflare backup
     if CF_ACCOUNT and CF_TOKEN and cloudflare_image(full, path, seed):
         return True
-    # 2) Pollinations (needs a key with credits; the free no-key tier often refuses)
+    # 3) Pollinations only with a paid key (the free tier adds a watermark)
     q = urllib.parse.quote(full[:900])
     tries = []
     if POLLI_KEY:
         tries.append(("pollinations",
                       f"https://gen.pollinations.ai/image/{q}?model=flux&width={gen_w}"
                       f"&height={gen_h}&seed={seed}&nologo=true&key={POLLI_KEY}", 0))
-    tries.append(("pollinations-free",
-                  f"https://image.pollinations.ai/prompt/{q}?width={gen_w}&height={gen_h}"
-                  f"&seed={seed}&nologo=true&model=flux", 16))
     for name, url, wait in tries:
         for attempt in range(2):
             try:
@@ -310,19 +370,103 @@ def caption_png(text, W, H, p, dst, show_brand):
         d.text(((W - tw) / 2, y0 + i * lh), line, font=font, fill=(255, 255, 255),
                stroke_width=5, stroke_fill=(0, 0, 0))
     if show_brand:
-        bf = load_font(int(p["font"] * 0.55))
-        brand = CHANNEL_NAME
-        bw = d.textlength(brand, font=bf)
-        by = int(H * 0.07) if W < H else int(H * 0.05)
-        d.text(((W - bw) / 2, by), brand, font=bf, fill=(255, 214, 0),
-               stroke_width=4, stroke_fill=(0, 0, 0))
+        draw_brand(d, W, H, p)
     img.save(dst)
+
+
+def draw_brand(d, W, H, p):
+    bf = load_font(int(p["font"] * 0.45))
+    bw = d.textlength(CHANNEL_NAME, font=bf)
+    by = int(H * 0.07) if W < H else int(H * 0.05)
+    d.text(((W - bw) / 2, by), CHANNEL_NAME, font=bf, fill=CAPTION_HIGHLIGHT,
+           stroke_width=4, stroke_fill=(0, 0, 0))
+
+
+def chunk_png(words, active, W, H, p, dst, show_brand):
+    """Short TikTok-style caption: 2-4 big words in the lower part of the screen,
+    the word being spoken in yellow, no dark box."""
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    size = p["font"]
+    words = [w.upper() for w in words]
+    max_w = W * 0.88
+    # shrink the font if one word is too wide
+    font = load_font(size)
+    while size > 40 and max(d.textlength(w, font=font) for w in words) > max_w:
+        size -= 4
+        font = load_font(size)
+    space = d.textlength(" ", font=font)
+    # wrap into lines (normally 1 line, max 2)
+    lines, cur = [], []
+    for i, w in enumerate(words):
+        test = " ".join(words[j] for j in cur + [i])
+        if cur and d.textlength(test, font=font) > max_w:
+            lines.append(cur)
+            cur = [i]
+        else:
+            cur.append(i)
+    if cur:
+        lines.append(cur)
+    lh = int(size * 1.2)
+    y0 = int(H * p["cap_y"] - lh * len(lines) / 2)
+    stroke = max(6, size // 9)
+    for li, idxs in enumerate(lines):
+        line_w = sum(d.textlength(words[i], font=font) for i in idxs) + space * (len(idxs) - 1)
+        x = (W - line_w) / 2
+        y = y0 + li * lh
+        for i in idxs:
+            colour = CAPTION_HIGHLIGHT if i == active else (255, 255, 255)
+            # soft shadow, then thick black outline
+            d.text((x + 5, y + 7), words[i], font=font, fill=(0, 0, 0, 150))
+            d.text((x, y), words[i], font=font, fill=colour,
+                   stroke_width=stroke, stroke_fill=(0, 0, 0))
+            x += d.textlength(words[i], font=font) + space
+    if show_brand:
+        draw_brand(d, W, H, p)
+    img.save(dst)
+
+
+def caption_track(text, timings, total, W, H, p, prefix, show_brand):
+    """Make one PNG per spoken word. Returns [(png, start, end)]."""
+    words = text.split()
+    if len(timings) != len(words):
+        # word timings missing / do not match -> spread words over the audio
+        weights = [len(w) + 2 for w in words]
+        t, step, timings = 0.15, (total - 0.3) / sum(weights), []
+        for wt in weights:
+            timings.append((t, t + wt * step))
+            t += wt * step
+    n = p.get("chunk", 3)
+    out = []
+    for c in range(0, len(words), n):
+        group = words[c:c + n]
+        for k in range(len(group)):
+            i = c + k
+            start = 0.0 if i == 0 else timings[i][0]
+            end = timings[i + 1][0] if i + 1 < len(words) else total
+            png = WORK / f"{prefix}_{i:03d}.png"
+            chunk_png(group, k, W, H, p, png, show_brand)
+            out.append((png, start, max(end, start + 0.05)))
+    return out
 
 
 # ----------------------------------------------------------------- 3. voice
 async def _tts(text, path, rate):
+    """Edge TTS voice + the start/end time of every spoken word."""
     import edge_tts
-    await edge_tts.Communicate(text, VOICE, rate=rate).save(str(path))
+    try:
+        com = edge_tts.Communicate(text, VOICE, rate=rate, boundary="WordBoundary")
+    except TypeError:                      # older edge-tts gives word timings by default
+        com = edge_tts.Communicate(text, VOICE, rate=rate)
+    timings = []
+    with open(path, "wb") as f:
+        async for chunk in com.stream():
+            if chunk["type"] == "audio":
+                f.write(chunk["data"])
+            elif chunk["type"] == "WordBoundary":
+                s = chunk["offset"] / 1e7
+                timings.append((s, s + chunk["duration"] / 1e7))
+    return timings
 
 
 def make_voice(text, path, mode):
@@ -330,13 +474,13 @@ def make_voice(text, path, mode):
         dur = max(2.0, len(text.split()) / 2.6)
         run(["ffmpeg", "-y", "-f", "lavfi", "-i", f"sine=frequency=440:duration={dur}",
              "-q:a", "4", str(path)])
-        return
+        return []
     rate = "+8%" if mode == "short" else "+3%"
     for attempt in range(4):
         try:
-            asyncio.run(_tts(text, path, rate))
+            timings = asyncio.run(_tts(text, path, rate))
             if path.exists() and path.stat().st_size > 1000:
-                return
+                return timings
         except Exception as e:
             log("  tts error", e)
         time.sleep(5 * (attempt + 1))
@@ -349,8 +493,8 @@ def duration(path):
 
 
 # ----------------------------------------------------------------- 4. video
-def scene_clip(img, cap, audio, dst, W, H, idx):
-    dur = duration(audio) + 0.35
+def scene_clip(img, caps, audio, dst, W, H, idx, dur):
+    """caps = [(png, start, end)] - each caption shown only while its word is spoken."""
     frames = int(dur * FPS) + 1
     zoom_in = idx % 2 == 0
     step = 0.12 / frames
@@ -358,10 +502,16 @@ def scene_clip(img, cap, audio, dst, W, H, idx):
     # gentle side drift for variety
     drift = ["iw/2-(iw/zoom/2)", "(iw-iw/zoom)*on/" + str(frames), "(iw-iw/zoom)*(1-on/" + str(frames) + ")"][idx % 3]
     vf = (f"[0:v]scale={W * 2}:{H * 2},zoompan=z='{z}':d={frames}:x='{drift}':"
-          f"y='ih/2-(ih/zoom/2)':s={W}x{H}:fps={FPS},setsar=1[bg];"
-          f"[bg][1:v]overlay=0:0:format=auto,format=yuv420p[v];"
-          f"[2:a]apad=pad_dur=0.35,aresample=44100[a]")
-    run(["ffmpeg", "-y", "-i", str(img), "-i", str(cap), "-i", str(audio),
+          f"y='ih/2-(ih/zoom/2)':s={W}x{H}:fps={FPS},setsar=1[v0];")
+    inputs = ["-i", str(img), "-i", str(audio)]
+    last = "v0"
+    for k, (png, s, e) in enumerate(caps):
+        inputs += ["-i", str(png)]
+        vf += (f"[{last}][{k + 2}:v]overlay=0:0:format=auto:"
+               f"enable='between(t,{s:.3f},{e:.3f})'[v{k + 1}];")
+        last = f"v{k + 1}"
+    vf += f"[{last}]format=yuv420p[v];[1:a]apad=pad_dur=0.35,aresample=44100[a]"
+    run(["ffmpeg", "-y", *inputs,
          "-filter_complex", vf, "-map", "[v]", "-map", "[a]",
          "-t", f"{dur:.3f}", "-r", str(FPS),
          "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
@@ -390,7 +540,8 @@ def build(mode):
             fake_image(raw, p["gen_w"], p["gen_h"], i)
             ok = True
         else:
-            ok = get_image(sc["image_prompt"], raw, p["gen_w"], p["gen_h"], base_seed + i)
+            ok = get_image(sc["image_prompt"], raw, p["gen_w"], p["gen_h"], base_seed + i,
+                           p["ratio"])
         if ok:
             fit_cover(raw, W, H, img)
             last_good = img
@@ -399,12 +550,13 @@ def build(mode):
             img = last_good
         else:
             raise RuntimeError("Could not create the first image")
-        cap = WORK / f"cap{i:03d}.png"
-        caption_png(sc["text"], W, H, p, cap, show_brand=(mode == "short" or i == 0))
         aud = WORK / f"voice{i:03d}.mp3"
-        make_voice(sc["text"], aud, mode)
+        timings = make_voice(sc["text"], aud, mode)
+        dur = duration(aud) + 0.35
+        caps = caption_track(sc["text"], timings, dur, W, H, p, f"cap{i:03d}",
+                             show_brand=(mode == "short" or i == 0))
         clip = WORK / f"clip{i:03d}.mp4"
-        scene_clip(img, cap, aud, clip, W, H, i)
+        scene_clip(img, caps, aud, clip, W, H, i, dur)
         clips.append(clip)
 
     lst = WORK / "list.txt"
@@ -461,6 +613,11 @@ def notify(link):
                                     "supports_streaming": "true"},
                               files={"video": f})
         log("Telegram video:", r.status_code, r.text[:200])
+        if r.status_code != 200:
+            sys.exit(f"Telegram failed: {r.status_code} {r.text[:200]} "
+                     "(check TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID secrets)")
+    else:
+        log("Video is bigger than 49 MB, Telegram bot cannot send it; sending the link only")
     thumb = OUT / "thumbnail.jpg"
     if thumb.exists():
         with open(thumb, "rb") as f:
