@@ -232,9 +232,17 @@ def cloudflare_image(full, path, seed):
     return False
 
 
+GEMINI_IMAGE_OFF = False   # set to True after a "no quota" answer, so we stop asking
+
+
 def gemini_image(full, path, ratio):
-    """Gemini native image generation ("Nano Banana") with the GEMINI_API_KEY."""
+    """Gemini native image generation ("Nano Banana") with the GEMINI_API_KEY.
+    Needs billing turned on in Google AI Studio (the free tier has no image quota)."""
+    global GEMINI_IMAGE_OFF
     import base64
+    if GEMINI_IMAGE_OFF:
+        return False
+    quota_fails = 0
     for model in GEMINI_IMAGE_MODELS:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         use_cfg = True
@@ -255,8 +263,10 @@ def gemini_image(full, path, ratio):
                     break                       # model not available -> next model
                 if r.status_code == 429:
                     log(f"  gemini-image {model}: 429 quota/rate limit {r.text[:150]}")
-                    if "PerDay" in r.text or "limit: 0" in r.text:
-                        break                   # daily quota gone -> next model
+                    if ("PerDay" in r.text or "limit: 0" in r.text
+                            or "exceeded your current quota" in r.text):
+                        quota_fails += 1
+                        break                   # quota gone -> next model
                     time.sleep(25 * (attempt + 1))
                     continue
                 if r.status_code >= 500:
@@ -275,6 +285,10 @@ def gemini_image(full, path, ratio):
             except Exception as e:
                 log(f"  gemini-image {model} error {e}")
                 time.sleep(5)
+    if quota_fails == len(GEMINI_IMAGE_MODELS):
+        GEMINI_IMAGE_OFF = True
+        log("  Gemini images: no quota on this key (turn on billing in AI Studio). "
+            "Using Cloudflare for the rest of this video.")
     return False
 
 
@@ -285,7 +299,10 @@ def get_image(prompt, path, gen_w, gen_h, seed, ratio="9:16"):
         return True
     log("  Gemini image failed, trying backup generators")
     # 2) Cloudflare backup
-    if CF_ACCOUNT and CF_TOKEN and cloudflare_image(full, path, seed):
+    # (Cloudflare makes square images that get cropped to the video size,
+    #  so keep the animal in the centre)
+    cf_prompt = f"{prompt}, the animal centered in the middle of the frame, {IMAGE_STYLE}"
+    if CF_ACCOUNT and CF_TOKEN and cloudflare_image(cf_prompt, path, seed):
         return True
     # 3) Pollinations only with a paid key (the free tier adds a watermark)
     q = urllib.parse.quote(full[:900])
@@ -475,15 +492,21 @@ def make_voice(text, path, mode):
         run(["ffmpeg", "-y", "-f", "lavfi", "-i", f"sine=frequency=440:duration={dur}",
              "-q:a", "4", str(path)])
         return []
+    global VOICE
     rate = "+8%" if mode == "short" else "+3%"
-    for attempt in range(4):
+    backups = [VOICE, VOICE, VOICE, "en-US-ChristopherNeural", "en-US-GuyNeural",
+               "en-US-EricNeural", VOICE, "en-US-BrianNeural"]
+    for attempt, voice in enumerate(backups):
         try:
+            VOICE = voice
             timings = asyncio.run(_tts(text, path, rate))
             if path.exists() and path.stat().st_size > 1000:
+                VOICE = backups[0]
                 return timings
         except Exception as e:
-            log("  tts error", e)
-        time.sleep(5 * (attempt + 1))
+            log(f"  tts error ({voice}, try {attempt + 1}/{len(backups)}):", str(e)[:120])
+        time.sleep(min(15 * (attempt + 1), 60))     # Microsoft limits: wait longer each time
+    VOICE = backups[0]
     raise RuntimeError("Voice generation failed")
 
 
