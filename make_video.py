@@ -219,7 +219,7 @@ def cloudflare_image(full, path, seed):
                 f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/"
                 "@cf/black-forest-labs/flux-1-schnell",
                 headers={"Authorization": f"Bearer {CF_TOKEN}"},
-                json={"prompt": full[:2000], "steps": 8, "seed": seed}, timeout=120)
+                json={"prompt": full[:2000], "steps": 8}, timeout=120)
             data = r.json()
             if r.status_code == 200 and data.get("result", {}).get("image"):
                 path.write_bytes(base64.b64decode(data["result"]["image"]))
