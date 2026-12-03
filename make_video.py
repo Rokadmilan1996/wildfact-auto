@@ -115,7 +115,19 @@ def save_history(items):
 
 
 # ----------------------------------------------------------------- 1. script
-def gemini(prompt):
+def gemini(prompt, rounds=3):
+    """Try every model; if all fail (network drop, short outage, rate limit), wait and try again."""
+    for rnd in range(1, rounds + 1):
+        try:
+            return _gemini_once(prompt)
+        except RuntimeError as e:
+            if rnd == rounds:
+                raise
+            log(f"  {e} - waiting {60 * rnd} s, then trying all models again ({rnd}/{rounds - 1})")
+            time.sleep(60 * rnd)
+
+
+def _gemini_once(prompt):
     last_err = None
     for model in GEMINI_MODELS:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -709,9 +721,10 @@ def build(mode):
     log("Topic:", data.get("topic"), "| scenes:", len(data["scenes"]))
 
     base_seed = random.randint(1, 10_000_000)
-    clips, last_good = [], None
+    n = len(data["scenes"])
+    images = [None] * n
     for i, sc in enumerate(data["scenes"]):
-        log(f"Scene {i + 1}/{len(data['scenes'])}")
+        log(f"Picture {i + 1}/{n}")
         raw, img = WORK / f"raw{i:03d}.jpg", WORK / f"img{i:03d}.jpg"
         if TEST_MODE:
             fake_image(raw, p["gen_w"], p["gen_h"], i)
@@ -719,14 +732,30 @@ def build(mode):
         else:
             ok = get_image(sc["image_prompt"], raw, p["gen_w"], p["gen_h"], base_seed + i,
                            p["ratio"])
+            if not ok and not any(images):
+                log("  no picture yet - waiting 60 s and trying once more")
+                time.sleep(60)
+                ok = get_image(sc["image_prompt"], raw, p["gen_w"], p["gen_h"],
+                               base_seed + i + 500, p["ratio"])
         if ok:
-            fit_cover(raw, W, H, img)
-            last_good = img
-        elif last_good:
-            log("  image failed, reusing previous image")
-            img = last_good
-        else:
-            raise RuntimeError("Could not create the first image")
+            try:
+                fit_cover(raw, W, H, img)
+                images[i] = img
+            except Exception as e:
+                log("  picture file broken:", e)
+    good = [k for k in range(n) if images[k]]
+    if not good:
+        raise RuntimeError("No picture could be made for any scene (all image services failed)")
+    for i in range(n):
+        if not images[i]:
+            near = min(good, key=lambda k: (abs(k - i), k))
+            log(f"  scene {i + 1}: picture failed, reusing the picture of scene {near + 1}")
+            images[i] = images[near]
+
+    clips = []
+    for i, sc in enumerate(data["scenes"]):
+        log(f"Scene {i + 1}/{n}")
+        img = images[i]
         aud = WORK / f"voice{i:03d}.mp3"
         timings = make_voice(sc["text"], aud, mode)
         dur = duration(aud) + 0.35
@@ -737,13 +766,20 @@ def build(mode):
         clips.append(clip)
 
     log("Making thumbnail...")
-    thumb = make_thumbnail(data, mode, WORK / "img000.jpg", base_seed + 999)
+    try:
+        thumb = make_thumbnail(data, mode, images[0], base_seed + 999)
+    except Exception as e:
+        log("  thumbnail failed, the video continues without it:", e)
+        thumb = None
     # The thumbnail design is also the first frame of the Short, so the cover YouTube shows is
     # the designed one even when the channel cannot upload custom thumbnails (not phone-verified).
-    if mode == "short" and os.getenv("THUMB_IN_VIDEO", "true").lower() == "true":
-        tclip = WORK / "clip_thumb.mp4"
-        thumb_clip(thumb, tclip, W, H, secs=0.5)
-        clips.insert(0, tclip)
+    if thumb and mode == "short" and os.getenv("THUMB_IN_VIDEO", "true").lower() == "true":
+        try:
+            tclip = WORK / "clip_thumb.mp4"
+            thumb_clip(thumb, tclip, W, H, secs=0.5)
+            clips.insert(0, tclip)
+        except Exception as e:
+            log("  thumbnail frame not added:", e)
 
     lst = WORK / "list.txt"
     lst.write_text("".join(f"file '{c.name}'\n" for c in clips))
@@ -776,7 +812,7 @@ def build(mode):
 
 
 # ----------------------------------------------------------------- 5. telegram
-def tg_try(what, send, tries=4):
+def tg_try(what, send, tries=4, wait=5):
     """Call send() (one Telegram request) with retries.
     A short network drop (e.g. 'Connection reset by peer') must not fail the whole run.
     Returns the last response, or None if every try had a network error."""
@@ -792,7 +828,7 @@ def tg_try(what, send, tries=4):
         except requests.RequestException as e:
             log(f"Telegram {what}: network error {e!r} (try {i}/{tries})")
         if i < tries:
-            time.sleep(5 * i)
+            time.sleep(min(wait * i, 60))
     return r
 
 
@@ -811,7 +847,7 @@ def notify(link):
                                      data={"chat_id": TG_CHAT, "caption": f"{kind} ({meta['seconds']} s)",
                                            "supports_streaming": "true"},
                                      files={"video": f})
-        r = tg_try("video", send_video)
+        r = tg_try("video", send_video, tries=6, wait=10)
         if r is None:
             sys.exit("Telegram failed: network error on every try (video not sent)")
         log("Telegram video:", r.status_code, r.text[:200])
@@ -827,7 +863,8 @@ def notify(link):
             data={"chat_id": TG_CHAT, "text": m[:4000], "disable_web_page_preview": "true"}))
 
     # each piece as its own message so it is easy to copy on the phone
-    for m in [f"{kind}\nDownload (HD): {link}",
+    for m in [f"{kind}\nDownload (HD): {link}" if link else
+              f"{kind}\n(GitHub Release could not be saved this time - use the video above)",
               "TITLE 👇", meta["title"],
               "DESCRIPTION 👇", meta["description"],
               "TAGS 👇", ", ".join(meta["tags"])]:
@@ -879,7 +916,7 @@ def upload():
                                                         chunksize=8 * 1024 * 1024))
     resp = None
     while resp is None:
-        _, resp = req.next_chunk()
+        _, resp = req.next_chunk(num_retries=8)   # retries network drops / 5xx by itself
     vid = resp["id"]
     log("Uploaded: https://youtu.be/" + vid)
     thumb = OUT / "thumbnail.jpg"
