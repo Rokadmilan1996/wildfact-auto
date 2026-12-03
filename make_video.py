@@ -738,10 +738,12 @@ def build(mode):
 
     log("Making thumbnail...")
     thumb = make_thumbnail(data, mode, WORK / "img000.jpg", base_seed + 999)
-    if mode == "short" and os.getenv("THUMB_IN_VIDEO", "false").lower() == "true":
+    # The thumbnail design is also the first frame of the Short, so the cover YouTube shows is
+    # the designed one even when the channel cannot upload custom thumbnails (not phone-verified).
+    if mode == "short" and os.getenv("THUMB_IN_VIDEO", "true").lower() == "true":
         tclip = WORK / "clip_thumb.mp4"
-        thumb_clip(thumb, tclip, W, H)
-        clips.append(tclip)
+        thumb_clip(thumb, tclip, W, H, secs=0.5)
+        clips.insert(0, tclip)
 
     lst = WORK / "list.txt"
     lst.write_text("".join(f"file '{c.name}'\n" for c in clips))
