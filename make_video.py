@@ -776,6 +776,26 @@ def build(mode):
 
 
 # ----------------------------------------------------------------- 5. telegram
+def tg_try(what, send, tries=4):
+    """Call send() (one Telegram request) with retries.
+    A short network drop (e.g. 'Connection reset by peer') must not fail the whole run.
+    Returns the last response, or None if every try had a network error."""
+    r = None
+    for i in range(1, tries + 1):
+        try:
+            r = send()
+            if r.status_code == 200:
+                return r
+            log(f"Telegram {what}: {r.status_code} {r.text[:200]} (try {i}/{tries})")
+            if r.status_code < 500 and r.status_code != 429:
+                return r                # bad token / chat id: retrying will not help
+        except requests.RequestException as e:
+            log(f"Telegram {what}: network error {e!r} (try {i}/{tries})")
+        if i < tries:
+            time.sleep(5 * i)
+    return r
+
+
 def notify(link):
     if not (TG_TOKEN and TG_CHAT):
         log("Telegram not set up, skipping")
@@ -785,20 +805,26 @@ def notify(link):
     kind = "🎬 New SHORT" if meta["mode"] == "short" else "🎥 New LONG video"
     video = OUT / "video.mp4"
     if video.stat().st_size < 49 * 1024 * 1024:
-        with open(video, "rb") as f:
-            r = requests.post(f"{api}/sendVideo", timeout=600,
-                              data={"chat_id": TG_CHAT, "caption": f"{kind} ({meta['seconds']} s)",
-                                    "supports_streaming": "true"},
-                              files={"video": f})
+        def send_video():
+            with open(video, "rb") as f:
+                return requests.post(f"{api}/sendVideo", timeout=600,
+                                     data={"chat_id": TG_CHAT, "caption": f"{kind} ({meta['seconds']} s)",
+                                           "supports_streaming": "true"},
+                                     files={"video": f})
+        r = tg_try("video", send_video)
+        if r is None:
+            sys.exit("Telegram failed: network error on every try (video not sent)")
         log("Telegram video:", r.status_code, r.text[:200])
         if r.status_code != 200:
             sys.exit(f"Telegram failed: {r.status_code} {r.text[:200]} "
                      "(check TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID secrets)")
     else:
         log("Video is bigger than 49 MB, Telegram bot cannot send it; sending the link only")
+    # the video is already delivered, so a failed text message only gives a warning
     def say(m):
-        requests.post(f"{api}/sendMessage", timeout=60,
-                      data={"chat_id": TG_CHAT, "text": m[:4000], "disable_web_page_preview": "true"})
+        tg_try("message", lambda: requests.post(
+            f"{api}/sendMessage", timeout=60,
+            data={"chat_id": TG_CHAT, "text": m[:4000], "disable_web_page_preview": "true"}))
 
     # each piece as its own message so it is easy to copy on the phone
     for m in [f"{kind}\nDownload (HD): {link}",
@@ -812,15 +838,21 @@ def notify(link):
     if thumb.exists():
         size = "1080x1920 (Short)" if meta["mode"] == "short" else "1280x720 (Long)"
         say("THUMBNAIL 👇")
-        with open(thumb, "rb") as f:
-            requests.post(f"{api}/sendPhoto", data={"chat_id": TG_CHAT, "caption": f"Thumbnail {size}"},
-                          files={"photo": f}, timeout=120)
-        with open(thumb, "rb") as f:   # full quality file, for uploading to YouTube
-            name = "thumbnail_short.jpg" if meta["mode"] == "short" else "thumbnail_long.jpg"
-            requests.post(f"{api}/sendDocument",
-                          data={"chat_id": TG_CHAT,
-                                "caption": "Full quality - YouTube par yahi file upload kijiye"},
-                          files={"document": (name, f, "image/jpeg")}, timeout=120)
+        def send_photo():
+            with open(thumb, "rb") as f:
+                return requests.post(f"{api}/sendPhoto",
+                                     data={"chat_id": TG_CHAT, "caption": f"Thumbnail {size}"},
+                                     files={"photo": f}, timeout=120)
+        tg_try("thumbnail", send_photo)
+        name = "thumbnail_short.jpg" if meta["mode"] == "short" else "thumbnail_long.jpg"
+
+        def send_doc():   # full quality file, for uploading to YouTube
+            with open(thumb, "rb") as f:
+                return requests.post(f"{api}/sendDocument",
+                                     data={"chat_id": TG_CHAT,
+                                           "caption": "Full quality - YouTube par yahi file upload kijiye"},
+                                     files={"document": (name, f, "image/jpeg")}, timeout=120)
+        tg_try("thumbnail file", send_doc)
 
 
 # ----------------------------------------------------------------- 6. youtube (optional)
@@ -915,8 +947,9 @@ Return ONLY JSON:
     for i, c in enumerate(clips_list, 1):
         msgs += [f"CLIP {i} 👇", c["veo_prompt"]]
     for m in msgs:
-        requests.post(f"{api}/sendMessage", timeout=60,
-                      data={"chat_id": TG_CHAT, "text": m[:4000], "disable_web_page_preview": "true"})
+        tg_try("message", lambda: requests.post(
+            f"{api}/sendMessage", timeout=60,
+            data={"chat_id": TG_CHAT, "text": m[:4000], "disable_web_page_preview": "true"}))
         time.sleep(1)
 
 
