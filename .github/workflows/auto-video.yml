@@ -2,9 +2,9 @@ name: WildFact Auto Video
 
 on:
   schedule:
-    - cron: "43 9 * * *"     # every day 09:43 UTC (1:43 pm Dubai)  -> Short 1 (publish 12 pm New York)
-    - cron: "43 15 * * *"    # every day 15:43 UTC (7:43 pm Dubai)  -> Short 2 (publish 7 pm New York)
-    - cron: "43 4 * * 0"     # every Sunday 04:43 UTC               -> 1 long video
+    # GitHub often starts scheduled runs hours late or skips them, so this runs every hour
+    # and gate.py decides if a video is due (planned: Shorts 09:43 + 15:43 UTC, long video Sunday 04:43 UTC).
+    - cron: "23 * * * *"
   workflow_dispatch:           # "Run workflow" button for a manual run
     inputs:
       mode:
@@ -25,7 +25,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
-      MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || (github.event.schedule == '43 4 * * 0' && 'long' || 'short') }}
       CHANNEL_NAME: "WildFact Official"
       VEO_CLIPS: ${{ vars.VEO_CLIPS || '5' }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -34,7 +33,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Is a video due?
+        run: |
+          git fetch -q --depth=1 origin main && git reset -q --hard origin/main   # newest schedule state
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "MODE=${{ inputs.mode }}" >> "$GITHUB_ENV"
+          else
+            python gate.py check
+          fi
+
       - name: Install tools
+        if: env.MODE != 'skip'
         run: |
           pip install -q edge-tts requests pillow google-api-python-client google-auth
           if [ "$MODE" != "veo" ]; then
@@ -46,7 +55,7 @@ jobs:
         run: python make_video.py veo
 
       - name: Make image video
-        if: env.MODE != 'veo'
+        if: env.MODE == 'short' || env.MODE == 'long'
         env:
           POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -54,7 +63,7 @@ jobs:
         run: python make_video.py "$MODE"
 
       - name: Save video as a GitHub Release
-        if: env.MODE != 'veo'
+        if: env.MODE == 'short' || env.MODE == 'long'
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -66,11 +75,15 @@ jobs:
           echo "url=https://github.com/${{ github.repository }}/releases/tag/$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Send video to Telegram
-        if: env.MODE != 'veo'
+        if: env.MODE == 'short' || env.MODE == 'long'
         run: python make_video.py notify "${{ steps.release.outputs.url }}"
 
+      - name: Remember that this video is finished
+        if: env.MODE == 'short' || env.MODE == 'long'
+        run: python gate.py done "$MODE"
+
       - name: Upload to YouTube (only after API audit, AUTO_UPLOAD=true)
-        if: env.MODE != 'veo'
+        if: env.MODE == 'short' || env.MODE == 'long'
         env:
           AUTO_UPLOAD: ${{ vars.AUTO_UPLOAD }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
@@ -78,11 +91,13 @@ jobs:
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
         run: python make_video.py upload
 
-      - name: Remember used topics (no repeats)
+      - name: Remember used topics and schedule (no repeats)
+        if: always() && env.MODE != 'skip'
         run: |
           git config user.name "wildfact-bot"
           git config user.email "bot@users.noreply.github.com"
-          git add history.json
-          git commit -m "Used topic: $(head -c 60 output/title.txt)" || echo "nothing to commit"
-          git pull --rebase || true
+          git add history.json schedule_state.json 2>/dev/null || git add history.json
+          T=$(head -c 60 output/title.txt 2>/dev/null || echo "run $MODE")
+          git commit -m "Used topic: $T" || echo "nothing to commit"
+          git pull --rebase origin main || true
           git push
