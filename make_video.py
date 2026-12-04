@@ -63,6 +63,7 @@ CF_ACCOUNT = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
 CF_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN", "").strip()
 TG_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TG_CHAT = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+PIXABAY_KEY = os.getenv("PIXABAY_API_KEY", "").strip()   # optional: real animal video clips
 TEST_MODE = os.getenv("TEST_MODE") == "1"   # offline test: no APIs called
 
 FPS = 30
@@ -187,6 +188,7 @@ STRICT RULES
 - {p['scenes']} scenes. Each scene: narration of 1-2 sentences (max 28 words).
 - Each scene needs an image_prompt describing exactly what to show for that sentence (the animal, its action, the setting), {p['aspect']} composition, the animal clearly visible. Never ask for text inside the image.
 - EVERY image_prompt must start with the exact common AND scientific name of the real animal (e.g. "Bombardier beetle (Brachinus crepitans)") and describe its true colours, body shape and size, so the picture looks like the real species. Every scene must show something different (close-up, action, habitat, predator, etc.). Avoid abstract objects (glass tubes, diagrams) - always show the real animal or its real habitat.
+- Each scene also needs "clip": the animal's simple common name in 1-3 English words (e.g. "octopus", "snow leopard", "honey bee"), used to find real stock video footage of it.
 - Do NOT repeat these already-used topics: {used}
 - Title: catchy, curiosity-driven, max 70 characters, no clickbait lies{', end it with #Shorts' if mode == 'short' else ''}.
 - Description: 2-3 engaging sentences + a subscribe line + 5 relevant hashtags.
@@ -201,7 +203,7 @@ Return ONLY valid JSON in this exact shape:
   "tags": ["...", "..."],
   "thumb_text": "2-4 WORDS",
   "thumb_prompt": "...",
-  "scenes": [{{"text": "narration", "image_prompt": "visual description"}}]
+  "scenes": [{{"text": "narration", "clip": "animal name", "image_prompt": "visual description"}}]
 }}"""
     data = gemini(prompt)
     scenes = [s for s in data.get("scenes", []) if s.get("text") and s.get("image_prompt")]
@@ -676,6 +678,18 @@ def make_voice(text, path, mode):
     raise RuntimeError("Voice generation failed")
 
 
+def trim_voice(src, timings, dst):
+    """Edge TTS puts ~0.7 s of silence before and after every clip, which made the narration
+    stop-and-go between scenes. Cut the audio to the spoken words and shift the word timings."""
+    if not timings:
+        return src, timings
+    start = max(0.0, timings[0][0] - 0.06)
+    end = min(duration(src), timings[-1][1] + 0.18)
+    run(["ffmpeg", "-y", "-i", str(src), "-ss", f"{start:.3f}", "-to", f"{end:.3f}",
+         "-c:a", "aac", "-b:a", "192k", str(dst)])
+    return dst, [(a - start, b - start) for a, b in timings]
+
+
 def duration(path):
     return float(run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
                       "-of", "default=nw=1:nk=1", str(path)]).strip())
@@ -699,13 +713,92 @@ def scene_clip(img, caps, audio, dst, W, H, idx, dur):
         vf += (f"[{last}][{k + 2}:v]overlay=0:0:format=auto:"
                f"enable='between(t,{s:.3f},{e:.3f})'[v{k + 1}];")
         last = f"v{k + 1}"
-    vf += f"[{last}]format=yuv420p[v];[1:a]apad=pad_dur=0.35,aresample=44100[a]"
+    vf += f"[{last}]format=yuv420p[v];[1:a]apad=pad_dur=0.12,aresample=44100[a]"
     run(["ffmpeg", "-y", *inputs,
          "-filter_complex", vf, "-map", "[v]", "-map", "[a]",
          "-t", f"{dur:.3f}", "-r", str(FPS),
          "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
          "-c:a", "aac", "-b:a", "192k", "-ac", "2", str(dst)])
 
+
+
+STOP = {"the", "a", "an", "of", "and", "in", "on", "at", "to", "for", "with", "from", "by",
+        "painting", "photo", "photograph", "map", "old", "image", "picture", "drawing", "illustration"}
+
+
+def _keywords(text):
+    return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 2 and w not in STOP}
+
+
+# ----------------------------------------------------------------- real video clips (Pixabay)
+def pixabay_video(query, dst, avoid, min_secs=4):
+    """A real stock video clip (free Pixabay licence) whose tags match the search words.
+    Returns (path, width, height) or None."""
+    if not (PIXABAY_KEY and query):
+        return None
+    try:
+        r = requests.get("https://pixabay.com/api/videos/", timeout=40, params={
+            "key": PIXABAY_KEY, "q": query[:100], "safesearch": "true", "per_page": 20,
+            "order": "popular"})
+        hits = r.json().get("hits", [])
+    except Exception as e:
+        log("  pixabay video error", e)
+        return None
+    want = _keywords(query)
+    for h in hits:
+        vid_id = h.get("id")
+        if vid_id in avoid or h.get("duration", 0) < min_secs:
+            continue
+        if want and not (want & _keywords(h.get("tags", ""))):
+            continue
+        vids = h.get("videos", {})
+        pick = None
+        for size in ("large", "medium"):
+            v = vids.get(size) or {}
+            if v.get("url") and v.get("width", 0) >= 960 and v.get("size", 0) < 60_000_000:
+                pick = v
+                break
+        if not pick:
+            continue
+        try:
+            data = requests.get(pick["url"], timeout=120).content
+            if len(data) < 100_000:
+                continue
+            dst.write_bytes(data)
+            w, h_ = pick["width"], pick["height"]
+        except Exception:
+            continue
+        avoid.add(vid_id)
+        log(f"  video clip for '{query}': {h.get('tags', '')[:60]}")
+        return dst, w, h_
+    return None
+
+
+def video_scene_clip(video, vw, vh, caps, audio, dst, W, H, dur):
+    """Scene with a moving clip. Wide clips in a vertical video are shown big, full width,
+    over a blurred copy of themselves (nothing important is cut off)."""
+    if H > W and vw > vh:
+        vf = (f"[0:v]fps={FPS},split=2[a][b];"
+              f"[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+              f"boxblur=20:2,eq=brightness=-0.12[bg];"
+              f"[b]scale={W}:-2,setsar=1[fg];"
+              f"[bg][fg]overlay=x=(W-w)/2:y=H*0.40-h/2,setsar=1[v0];")
+    else:
+        vf = (f"[0:v]fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase,"
+              f"crop={W}:{H},setsar=1[v0];")
+    inputs = ["-stream_loop", "-1", "-i", str(video), "-i", str(audio)]
+    last = "v0"
+    for k, (png, s, e) in enumerate(caps):
+        inputs += ["-i", str(png)]
+        vf += (f"[{last}][{k + 2}:v]overlay=0:0:format=auto:"
+               f"enable='between(t,{s:.3f},{e:.3f})'[v{k + 1}];")
+        last = f"v{k + 1}"
+    vf += f"[{last}]format=yuv420p[v];[1:a]apad=pad_dur=0.12,aresample=44100[a]"
+    run(["ffmpeg", "-y", *inputs,
+         "-filter_complex", vf, "-map", "[v]", "-map", "[a]",
+         "-t", f"{dur:.3f}", "-r", str(FPS),
+         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+         "-c:a", "aac", "-b:a", "192k", "-ac", "2", str(dst)])
 
 
 # ----------------------------------------------------------------- background music
@@ -782,7 +875,15 @@ def build(mode):
     base_seed = random.randint(1, 10_000_000)
     n = len(data["scenes"])
     images = [None] * n
+    moving = [None] * n
+    used_clips = set()
+    if not TEST_MODE and PIXABAY_KEY:
+        for i, sc in enumerate(data["scenes"]):
+            if i % 2 == 1 and sc.get("clip"):         # every 2nd scene: real footage of the animal
+                moving[i] = pixabay_video(sc["clip"], WORK / f"vid{i:03d}.mp4", used_clips)
     for i, sc in enumerate(data["scenes"]):
+        if moving[i]:
+            continue
         log(f"Picture {i + 1}/{n}")
         raw, img = WORK / f"raw{i:03d}.jpg", WORK / f"img{i:03d}.jpg"
         if TEST_MODE:
@@ -806,7 +907,7 @@ def build(mode):
     if not good:
         raise RuntimeError("No picture could be made for any scene (all image services failed)")
     for i in range(n):
-        if not images[i]:
+        if not images[i] and not moving[i]:
             near = min(good, key=lambda k: (abs(k - i), k))
             log(f"  scene {i + 1}: picture failed, reusing the picture of scene {near + 1}")
             images[i] = images[near]
@@ -817,11 +918,22 @@ def build(mode):
         img = images[i]
         aud = WORK / f"voice{i:03d}.mp3"
         timings = make_voice(sc["text"], aud, mode)
-        dur = duration(aud) + 0.35
+        aud, timings = trim_voice(aud, timings, WORK / f"voicet{i:03d}.m4a")   # no long pauses
+        dur = duration(aud) + 0.12
         caps = caption_track(sc["text"], timings, dur, W, H, p, f"cap{i:03d}",
                              show_brand=(mode == "short" or i == 0))
         clip = WORK / f"clip{i:03d}.mp4"
-        scene_clip(img, caps, aud, clip, W, H, i, dur)
+        done = False
+        if moving[i]:
+            try:
+                video_scene_clip(moving[i][0], moving[i][1], moving[i][2], caps, aud, clip, W, H, dur)
+                done = True
+            except Exception as e:      # a broken clip must not stop the video
+                log("  video clip failed, using a picture:", e)
+        if not done:
+            if img is None:
+                img = images[min(good, key=lambda k: (abs(k - i), k))]
+            scene_clip(img, caps, aud, clip, W, H, i, dur)
         clips.append(clip)
 
     log("Making thumbnail...")
