@@ -1160,13 +1160,14 @@ def upload():
             log("thumbnail not set (verify phone number on channel):", e)
     if meta.get("mode") == "short":
         instagram_post(OUT / "video.mp4", meta)
+        facebook_reel(OUT / "video.mp4", meta)
 
 
 # ----------------------------------------------------------------- 6b. Instagram Reels
 IG_GRAPH = "https://graph.facebook.com/v27.0"
 
 
-def instagram_caption(meta):
+def instagram_caption(meta, fb=False):
     """Instagram-style caption: hook, short text, hashtags (max 30), AI note."""
     title = re.sub(r"#\w+", "", meta.get("title", "")).strip()
     desc = re.sub(r"#\w+", "", meta.get("description", "")).strip()
@@ -1178,7 +1179,8 @@ def instagram_caption(meta):
             tags.append(t)
     tags = tags[:20]
     parts = [title, desc,
-             "Follow @wildfact.official for a new animal fact every day 🐾",
+             ("Follow WildFact Official" if fb else "Follow @wildfact.official")
+             + " for a new animal fact every day 🐾",
              "Made with AI tools (script, voice, some pictures).",
              " ".join("#" + t for t in tags)]
     return "\n\n".join(p for p in parts if p)[:2100]
@@ -1242,6 +1244,46 @@ def instagram_post(video, meta):
             time.sleep(20)
     except Exception as e:
         log("Instagram error:", e)
+    return None
+
+
+def facebook_reel(video, meta):
+    """Publish the finished Short as a Reel on the WildFact Official Facebook Page
+    (same IG_PAGE_TOKEN; needs pages_manage_posts). Never raises."""
+    token = os.getenv("IG_PAGE_TOKEN", "").strip()
+    if not token:
+        return None
+    try:
+        page = requests.get(f"{IG_GRAPH}/me", timeout=60,
+                            params={"fields": "id,name", "access_token": token}).json()
+        pid = page.get("id")
+        if not pid:
+            log("Facebook: token problem:", str(page.get("error", page))[:300])
+            return None
+        start = requests.post(f"{IG_GRAPH}/{pid}/video_reels", timeout=60, data={
+            "upload_phase": "start", "access_token": token}).json()
+        vid = start.get("video_id")
+        if not vid:
+            log("Facebook: could not start upload:", str(start)[:300])
+            return None
+        with open(video, "rb") as f:
+            up = requests.post(f"https://rupload.facebook.com/video-upload/v27.0/{vid}", timeout=600,
+                               headers={"Authorization": f"OAuth {token}", "offset": "0",
+                                        "file_size": str(video.stat().st_size),
+                                        "Content-Type": "application/octet-stream"}, data=f).json()
+        if not up.get("success"):
+            log("Facebook: video upload failed:", str(up)[:300])
+            return None
+        fin = requests.post(f"{IG_GRAPH}/{pid}/video_reels", timeout=120, data={
+            "access_token": token, "video_id": vid, "upload_phase": "finish",
+            "video_state": "PUBLISHED", "description": instagram_caption(meta, fb=True)}).json()
+        if "error" in fin or not fin.get("success", True):
+            log("Facebook: publish failed:", str(fin)[:300])
+            return None
+        log("Facebook Reel posted: https://www.facebook.com/reel/" + str(vid))
+        return vid
+    except Exception as e:
+        log("Facebook error:", e)
     return None
 
 
