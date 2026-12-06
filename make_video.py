@@ -1158,6 +1158,91 @@ def upload():
             yt.thumbnails().set(videoId=vid, media_body=MediaFileUpload(str(thumb))).execute()
         except Exception as e:
             log("thumbnail not set (verify phone number on channel):", e)
+    if meta.get("mode") == "short":
+        instagram_post(OUT / "video.mp4", meta)
+
+
+# ----------------------------------------------------------------- 6b. Instagram Reels
+IG_GRAPH = "https://graph.facebook.com/v27.0"
+
+
+def instagram_caption(meta):
+    """Instagram-style caption: hook, short text, hashtags (max 30), AI note."""
+    title = re.sub(r"#\w+", "", meta.get("title", "")).strip()
+    desc = re.sub(r"#\w+", "", meta.get("description", "")).strip()
+    desc = re.sub(r"(?i)[^.!?]*subscribe[^.!?]*[.!?]?", "", desc).strip()
+    tags = ["animalfacts", "wildlife", "animals", "nature", "didyouknow", "reels"]
+    for t in meta.get("tags", []):
+        t = re.sub(r"[^a-z0-9]", "", t.lower())
+        if t and t not in tags:
+            tags.append(t)
+    tags = tags[:20]
+    parts = [title, desc,
+             "Follow @wildfact.official for a new animal fact every day 🐾",
+             "Made with AI tools (script, voice, some pictures).",
+             " ".join("#" + t for t in tags)]
+    return "\n\n".join(p for p in parts if p)[:2100]
+
+
+def instagram_post(video, meta):
+    """Publish the finished Short as an Instagram Reel (Instagram API with Facebook Login).
+    Needs IG_PAGE_TOKEN = Page access token of the Facebook Page that is linked to the
+    Instagram professional account. Never raises: Instagram problems must not stop YouTube."""
+    token = os.getenv("IG_PAGE_TOKEN", "").strip()
+    if not token:
+        log("Instagram: IG_PAGE_TOKEN not set, skipping")
+        return None
+    try:
+        page = requests.get(f"{IG_GRAPH}/me", timeout=60, params={
+            "fields": "id,name,instagram_business_account", "access_token": token}).json()
+        if "error" in page:
+            log("Instagram: token problem:", page["error"].get("message"))
+            return None
+        ig = (page.get("instagram_business_account") or {}).get("id")
+        if not ig:
+            log("Instagram: no Instagram account linked to page", page.get("name"))
+            return None
+        size = video.stat().st_size
+        r = requests.post(f"{IG_GRAPH}/{ig}/media", timeout=60, data={
+            "media_type": "REELS", "upload_type": "resumable", "caption": instagram_caption(meta),
+            "share_to_feed": "true", "is_ai_generated": "true", "access_token": token}).json()
+        cid = r.get("id")
+        if not cid:
+            log("Instagram: could not create post:", str(r)[:300])
+            return None
+        with open(video, "rb") as f:
+            up = requests.post(f"https://rupload.facebook.com/ig-api-upload/v27.0/{cid}",
+                               headers={"Authorization": f"OAuth {token}", "offset": "0",
+                                        "file_size": str(size)}, data=f, timeout=600).json()
+        if not up.get("success"):
+            log("Instagram: video upload failed:", str(up)[:300])
+            return None
+        for _ in range(60):                       # wait up to ~10 min for Instagram to process
+            time.sleep(10)
+            st = requests.get(f"{IG_GRAPH}/{cid}", timeout=60, params={
+                "fields": "status_code,status", "access_token": token}).json()
+            code = st.get("status_code")
+            if code == "FINISHED":
+                break
+            if code in ("ERROR", "EXPIRED"):
+                log("Instagram: processing failed:", str(st)[:300])
+                return None
+        else:
+            log("Instagram: still processing after 10 min, giving up this time")
+            return None
+        for attempt in range(3):
+            pub = requests.post(f"{IG_GRAPH}/{ig}/media_publish", timeout=60, data={
+                "creation_id": cid, "access_token": token}).json()
+            if pub.get("id"):
+                link = requests.get(f"{IG_GRAPH}/{pub['id']}", timeout=60, params={
+                    "fields": "permalink", "access_token": token}).json().get("permalink", "")
+                log("Instagram posted:", link or pub["id"])
+                return pub["id"]
+            log("Instagram: publish try failed:", str(pub)[:300])
+            time.sleep(20)
+    except Exception as e:
+        log("Instagram error:", e)
+    return None
 
 
 # ----------------------------------------------------------------- 7. veo prompt mode
@@ -1238,5 +1323,12 @@ if __name__ == "__main__":
         notify(sys.argv[2] if len(sys.argv) > 2 else "")
     elif cmd == "upload":
         upload()
+    elif cmd == "igcheck":              # read-only: is the Instagram token OK? (posts nothing)
+        tok = os.getenv("IG_PAGE_TOKEN", "").strip()
+        r = requests.get(f"{IG_GRAPH}/me", timeout=60, params={
+            "fields": "id,name,instagram_business_account{id,username}", "access_token": tok}).json()
+        print("IG check:", r.get("name"), r.get("instagram_business_account"), r.get("error", ""))
+    elif cmd == "instagram":            # post the finished Short to Instagram only
+        instagram_post(OUT / "video.mp4", json.loads((OUT / "meta.json").read_text()))
     else:
         sys.exit(__doc__)
