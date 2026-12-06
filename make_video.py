@@ -1186,6 +1186,28 @@ def instagram_caption(meta, fb=False):
     return "\n\n".join(p for p in parts if p)[:2100]
 
 
+def _wf_page(token):
+    """Return (page_id, page_token, ig_user_id) for the WildFact Page. Works with a Page token,
+    and also with a User token (then the Page token is looked up via /me/accounts)."""
+    me = requests.get(f"{IG_GRAPH}/me", timeout=60, params={
+        "fields": "id,name,instagram_business_account", "access_token": token}).json()
+    if "error" in me:
+        raise RuntimeError("token problem: " + str(me["error"].get("message")))
+    if me.get("instagram_business_account"):
+        return me["id"], token, me["instagram_business_account"]["id"]
+    acc = requests.get(f"{IG_GRAPH}/me/accounts", timeout=60, params={
+        "fields": "id,name,access_token,instagram_business_account", "access_token": token}).json()
+    pages = acc.get("data", [])
+    pages.sort(key=lambda p: "wildfact" not in p.get("name", "").lower())
+    for pg in pages:
+        if pg.get("instagram_business_account") and pg.get("access_token"):
+            return pg["id"], pg["access_token"], pg["instagram_business_account"]["id"]
+    for pg in pages:
+        if "wildfact" in pg.get("name", "").lower() and pg.get("access_token"):
+            return pg["id"], pg["access_token"], None
+    return me.get("id"), token, None
+
+
 def instagram_post(video, meta):
     """Publish the finished Short as an Instagram Reel (Instagram API with Facebook Login).
     Needs IG_PAGE_TOKEN = Page access token of the Facebook Page that is linked to the
@@ -1195,14 +1217,9 @@ def instagram_post(video, meta):
         log("Instagram: IG_PAGE_TOKEN not set, skipping")
         return None
     try:
-        page = requests.get(f"{IG_GRAPH}/me", timeout=60, params={
-            "fields": "id,name,instagram_business_account", "access_token": token}).json()
-        if "error" in page:
-            log("Instagram: token problem:", page["error"].get("message"))
-            return None
-        ig = (page.get("instagram_business_account") or {}).get("id")
+        _, token, ig = _wf_page(token)
         if not ig:
-            log("Instagram: no Instagram account linked to page", page.get("name"))
+            log("Instagram: no Instagram account linked to the WildFact Page")
             return None
         size = video.stat().st_size
         r = requests.post(f"{IG_GRAPH}/{ig}/media", timeout=60, data={
@@ -1254,12 +1271,7 @@ def facebook_reel(video, meta):
     if not token:
         return None
     try:
-        page = requests.get(f"{IG_GRAPH}/me", timeout=60,
-                            params={"fields": "id,name", "access_token": token}).json()
-        pid = page.get("id")
-        if not pid:
-            log("Facebook: token problem:", str(page.get("error", page))[:300])
-            return None
+        pid, token, _ = _wf_page(token)
         start = requests.post(f"{IG_GRAPH}/{pid}/video_reels", timeout=60, data={
             "upload_phase": "start", "access_token": token}).json()
         vid = start.get("video_id")
