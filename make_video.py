@@ -740,6 +740,23 @@ def _keywords(text):
     return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 2 and w not in STOP}
 
 
+BAD_TAGS = {"ai", "generated", "3d", "render", "rendering", "illustration", "cartoon",
+            "animation", "animated", "drawing", "clipart", "vector", "toy", "statue", "logo"}
+
+
+def _tags_match(query, tags):
+    """The stock item must show the animal itself: the main animal word (last word of the
+    name, e.g. 'newt' in 'ribbed newt') must be in the tags, and no AI/cartoon/toy items."""
+    words = [w for w in re.findall(r"[a-z0-9]+", query.lower()) if len(w) > 2 and w not in STOP]
+    tagw = _keywords(tags)
+    if tagw & BAD_TAGS:
+        return False
+    if not words:
+        return True
+    head = words[-1]
+    return head in tagw or (head.endswith("s") and head[:-1] in tagw) or (head + "s") in tagw
+
+
 # ----------------------------------------------------------------- real video clips (Pixabay)
 def pixabay_video(query, dst, avoid, min_secs=4):
     """A real stock video clip (free Pixabay licence) whose tags match the search words.
@@ -759,7 +776,7 @@ def pixabay_video(query, dst, avoid, min_secs=4):
         vid_id = h.get("id")
         if vid_id in avoid or h.get("duration", 0) < min_secs:
             continue
-        if want and not (want & _keywords(h.get("tags", ""))):
+        if not _tags_match(query, h.get("tags", "")):
             continue
         vids = h.get("videos", {})
         pick = None
@@ -804,7 +821,7 @@ def pixabay_photo(query, dst, avoid, vertical=True):
             pid = h.get("id")
             if pid in avoid:
                 continue
-            if want and not (want & _keywords(h.get("tags", ""))):
+            if not _tags_match(query, h.get("tags", "")):
                 continue
             url = h.get("largeImageURL") or h.get("webformatURL")
             if not url or min(h.get("imageWidth", 0), h.get("imageHeight", 0)) < 900:
