@@ -924,6 +924,12 @@ def add_music(joined, final):
 
 
 def build(mode):
+    if not TEST_MODE:
+        try:                                   # read-only: log early if the Instagram token stopped working
+            from gate import ig_token_check
+            ig_token_check()
+        except Exception as e:
+            log("IG token check skipped:", e)
     p = PROFILES[mode]
     W, H = p["W"], p["H"]
     for d in (OUT, WORK):
