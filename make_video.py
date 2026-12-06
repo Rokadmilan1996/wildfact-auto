@@ -1193,25 +1193,25 @@ def instagram_caption(meta, fb=False):
 
 
 def _wf_page(token):
-    """Return (page_id, page_token, ig_user_id) for the WildFact Page. Works with a Page token,
-    and also with a User token (then the Page token is looked up via /me/accounts)."""
-    me = requests.get(f"{IG_GRAPH}/me", timeout=60, params={
-        "fields": "id,name,instagram_business_account", "access_token": token}).json()
-    if "error" in me:
-        raise RuntimeError("token problem: " + str(me["error"].get("message")))
-    if me.get("instagram_business_account"):
-        return me["id"], token, me["instagram_business_account"]["id"]
+    """Return (page_id, page_token, ig_user_id) for the WildFact Page. Works with a User token
+    (Page token is looked up via /me/accounts) and with a Page token."""
     acc = requests.get(f"{IG_GRAPH}/me/accounts", timeout=60, params={
         "fields": "id,name,access_token,instagram_business_account", "access_token": token}).json()
-    pages = acc.get("data", [])
-    pages.sort(key=lambda p: "wildfact" not in p.get("name", "").lower())
-    for pg in pages:
-        if pg.get("instagram_business_account") and pg.get("access_token"):
-            return pg["id"], pg["access_token"], pg["instagram_business_account"]["id"]
-    for pg in pages:
-        if "wildfact" in pg.get("name", "").lower() and pg.get("access_token"):
-            return pg["id"], pg["access_token"], None
-    return me.get("id"), token, None
+    pages = acc.get("data") or []
+    if pages:                                            # User token
+        pages.sort(key=lambda p: "wildfact" not in p.get("name", "").lower())
+        for pg in pages:
+            if pg.get("instagram_business_account") and pg.get("access_token"):
+                return pg["id"], pg["access_token"], pg["instagram_business_account"]["id"]
+        for pg in pages:
+            if "wildfact" in pg.get("name", "").lower() and pg.get("access_token"):
+                return pg["id"], pg["access_token"], None
+    me = requests.get(f"{IG_GRAPH}/me", timeout=60, params={      # Page token
+        "fields": "id,name,instagram_business_account", "access_token": token}).json()
+    if "error" in me:
+        err = (acc.get("error") or me["error"]).get("message")
+        raise RuntimeError("token problem: " + str(err))
+    return me["id"], token, (me.get("instagram_business_account") or {}).get("id")
 
 
 def instagram_post(video, meta):

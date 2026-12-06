@@ -129,19 +129,19 @@ def ig_token_check():
                 return _j.loads(e.read())
             except Exception:
                 return {"error": {"message": str(e)}}
+    acc = get("me/accounts", fields="name,instagram_business_account{username}")
+    pages = acc.get("data") or []
+    if pages:
+        names = [(x.get("name"), (x.get("instagram_business_account") or {}).get("username")) for x in pages]
+        ok = any(u for _, u in names)
+        print("IG token check:", "OK (User token)" if ok else "NO Instagram page found", names)
+        return
     me = get("me", fields="id,name,instagram_business_account{username}")
     if "error" in me:
-        print("IG token check: NOT OK -", me["error"].get("message", "")[:200])
+        print("IG token check: NOT OK -", (acc.get("error") or me["error"]).get("message", "")[:200])
         return
-    if me.get("instagram_business_account"):
-        print("IG token check: OK (Page token)", me.get("name"), me["instagram_business_account"].get("username"))
-        return
-    acc = get("me/accounts", fields="name,instagram_business_account{username}")
-    names = [(a.get("name"), (a.get("instagram_business_account") or {}).get("username"))
-             for a in acc.get("data", [])]
-    print("IG token check:", "OK (User token)" if any(u for _, u in names) else "NO Instagram page found",
-          me.get("name"), names)
-
+    print("IG token check:", "OK (Page token)" if me.get("instagram_business_account") else "NO Instagram linked",
+          me.get("name"))
 
 if __name__ == "__main__":
     try:
