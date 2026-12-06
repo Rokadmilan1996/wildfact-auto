@@ -229,9 +229,15 @@ def fake_script(mode):
 
 
 # ----------------------------------------------------------------- 2. images
+CF_IMAGE_OFF = False   # set to True after "daily free allocation" is used up, so we stop asking
+
+
 def cloudflare_image(full, path, seed):
     """Cloudflare Workers AI (free daily allowance) - FLUX schnell."""
+    global CF_IMAGE_OFF
     import base64
+    if CF_IMAGE_OFF:
+        return False
     for attempt in range(3):
         try:
             r = requests.post(
@@ -245,6 +251,10 @@ def cloudflare_image(full, path, seed):
                 Image.open(path).verify()
                 return True
             log(f"  cloudflare HTTP {r.status_code}: {str(data.get('errors'))[:200]}")
+            if "daily free allocation" in str(data.get("errors")):
+                CF_IMAGE_OFF = True
+                log("  cloudflare daily limit used up - not asking again in this run")
+                return False
         except Exception as e:
             log("  cloudflare error", e)
         time.sleep(5 * (attempt + 1))
@@ -774,6 +784,43 @@ def pixabay_video(query, dst, avoid, min_secs=4):
     return None
 
 
+def pixabay_photo(query, dst, avoid, vertical=True):
+    """A real stock photo (free Pixabay licence) whose tags match the animal name.
+    Used when the AI picture services are out of quota."""
+    if not (PIXABAY_KEY and query):
+        return False
+    want = _keywords(query)
+    for orient in (("vertical", "all") if vertical else ("horizontal", "all")):
+        try:
+            r = requests.get("https://pixabay.com/api/", timeout=40, params={
+                "key": PIXABAY_KEY, "q": query[:100], "image_type": "photo",
+                "safesearch": "true", "per_page": 40, "orientation": orient,
+                "order": "popular"})
+            hits = r.json().get("hits", [])
+        except Exception as e:
+            log("  pixabay photo error", e)
+            return False
+        for h in hits:
+            pid = h.get("id")
+            if pid in avoid:
+                continue
+            if want and not (want & _keywords(h.get("tags", ""))):
+                continue
+            url = h.get("largeImageURL") or h.get("webformatURL")
+            if not url or min(h.get("imageWidth", 0), h.get("imageHeight", 0)) < 900:
+                continue
+            try:
+                data = requests.get(url, timeout=60).content
+                dst.write_bytes(data)
+                Image.open(dst).verify()
+            except Exception:
+                continue
+            avoid.add(pid)
+            log(f"  real photo for '{query}': {h.get('tags', '')[:60]}")
+            return True
+    return False
+
+
 def video_scene_clip(video, vw, vh, caps, audio, dst, W, H, dur):
     """Scene with a moving clip. Wide clips in a vertical video are shown big, full width,
     over a blurred copy of themselves (nothing important is cut off)."""
@@ -877,6 +924,7 @@ def build(mode):
     images = [None] * n
     moving = [None] * n
     used_clips = set()
+    used_photos = set()
     if not TEST_MODE and PIXABAY_KEY:
         for i, sc in enumerate(data["scenes"]):
             if i % 2 == 1 and sc.get("clip"):         # every 2nd scene: real footage of the animal
@@ -892,6 +940,11 @@ def build(mode):
         else:
             ok = get_image(sc["image_prompt"], raw, p["gen_w"], p["gen_h"], base_seed + i,
                            p["ratio"])
+            if not ok:   # AI pictures out of quota: use a real photo of the animal instead
+                q = sc.get("clip") or data.get("topic", "")
+                ok = pixabay_photo(q, raw, used_photos, vertical=p["H"] > p["W"])
+                if not ok and data.get("topic") and q != data.get("topic"):
+                    ok = pixabay_photo(data["topic"], raw, used_photos, vertical=p["H"] > p["W"])
             if not ok and not any(images):
                 log("  no picture yet - waiting 60 s and trying once more")
                 time.sleep(60)
