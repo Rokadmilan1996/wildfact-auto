@@ -112,7 +112,42 @@ def done(mode):
     print(f"remembered: {mode} video finished")
 
 
+def ig_token_check():
+    """Read-only: log whether the Instagram/Facebook token works (posts nothing)."""
+    import json as _j, os as _o, urllib.parse as _p, urllib.request as _r
+    tok = _o.getenv("IG_PAGE_TOKEN", "").strip()
+    if not tok:
+        return
+    def get(path, **q):
+        q["access_token"] = tok
+        url = f"https://graph.facebook.com/v27.0/{path}?" + _p.urlencode(q)
+        try:
+            with _r.urlopen(url, timeout=30) as resp:
+                return _j.loads(resp.read())
+        except Exception as e:
+            try:
+                return _j.loads(e.read())
+            except Exception:
+                return {"error": {"message": str(e)}}
+    me = get("me", fields="id,name,instagram_business_account{username}")
+    if "error" in me:
+        print("IG token check: NOT OK -", me["error"].get("message", "")[:200])
+        return
+    if me.get("instagram_business_account"):
+        print("IG token check: OK (Page token)", me.get("name"), me["instagram_business_account"].get("username"))
+        return
+    acc = get("me/accounts", fields="name,instagram_business_account{username}")
+    names = [(a.get("name"), (a.get("instagram_business_account") or {}).get("username"))
+             for a in acc.get("data", [])]
+    print("IG token check:", "OK (User token)" if any(u for _, u in names) else "NO Instagram page found",
+          me.get("name"), names)
+
+
 if __name__ == "__main__":
+    try:
+        ig_token_check()
+    except Exception as e:
+        print("IG token check skipped:", e)
     cmd = sys.argv[1] if len(sys.argv) > 1 else "check"
     if cmd == "check":
         check()
