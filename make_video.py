@@ -1185,8 +1185,11 @@ def upload():
         except Exception as e:
             log("thumbnail not set (verify phone number on channel):", e)
     if meta.get("mode") == "short":
-        instagram_post(OUT / "video.mp4", meta)
-        facebook_reel(OUT / "video.mp4", meta)
+        if (Path(__file__).resolve().parent / "META_PAUSED").exists():
+            log("Instagram/Facebook posting paused by owner (META_PAUSED file) - skipped")
+        else:
+            instagram_post(OUT / "video.mp4", meta)
+            facebook_reel(OUT / "video.mp4", meta)
 
 
 # ----------------------------------------------------------------- 6b. Instagram Reels
