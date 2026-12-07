@@ -1185,10 +1185,14 @@ def upload():
         except Exception as e:
             log("thumbnail not set (verify phone number on channel):", e)
     if meta.get("mode") == "short":
-        if (Path(__file__).resolve().parent / "META_PAUSED").exists():
-            log("Instagram/Facebook posting paused by owner (META_PAUSED file) - skipped")
+        here = Path(__file__).resolve().parent
+        if (here / "IG_PAUSED").exists():
+            log("Instagram posting paused by owner (IG_PAUSED file) - skipped")
         else:
             instagram_post(OUT / "video.mp4", meta)
+        if (here / "FB_PAUSED").exists():
+            log("Facebook Page posting paused by owner (FB_PAUSED file) - skipped")
+        else:
             facebook_reel(OUT / "video.mp4", meta)
 
 

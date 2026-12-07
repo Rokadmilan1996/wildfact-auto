@@ -118,8 +118,9 @@ def ig_token_check():
     tok = _o.getenv("IG_PAGE_TOKEN", "").strip()
     if not tok:
         return
-    if _o.path.exists(_o.path.join(_o.path.dirname(_o.path.abspath(__file__)), "META_PAUSED")):
-        print("IG token check: skipped (Instagram/Facebook posting paused by owner)")
+    _d = _o.path.dirname(_o.path.abspath(__file__))
+    if all(_o.path.exists(_o.path.join(_d, f)) for f in ("IG_PAUSED", "FB_PAUSED")):
+        print("IG token check: skipped (Instagram and Facebook posting paused by owner)")
         return
     def get(path, **q):
         q["access_token"] = tok
