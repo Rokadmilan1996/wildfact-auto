@@ -182,6 +182,14 @@ def write_script(mode, history):
 
 {task}
 
+RETENTION (very important - viewers swipe away within 2 seconds)
+- Scene 1: open with the single most surprising TRUE detail or a direct question, right in the middle of the story. Never start with "Did you know", "Hey guys", "In this video", "Welcome" or the channel name.
+- Open a curiosity loop early (for example "but the strangest part came later") and pay it off near the end, so people keep watching.
+- Every scene must add a new surprising fact. No filler, no repeating, no slow introductions.
+- Final scene: one short, specific question viewers can answer in one or two words (for example "Aliens, weather or human error?" or "Would you touch it - yes or no?"), then the follow line. Keep the final scene under 20 words.
+- Choose topics people already search for and talk about (famous names, places, creatures, events) and tell them from a fresh angle.
+- Title: put the most famous name or keyword in it (what people would type in search) plus a curiosity gap - still 100% honest.
+
 STRICT RULES
 - Only use well-established, scientifically accurate facts. No made-up numbers. If unsure, leave it out.
 - Simple, energetic American English. Short sentences. Total narration: {p['words']} words.
