@@ -1140,6 +1140,18 @@ def notify(link):
 
 
 # ----------------------------------------------------------------- 6. youtube (optional)
+SHOP_URL = "https://rokadmilan1996.github.io/wildfact-auto/"
+
+
+def with_shop_link(description):
+    """Add the channel's recommended-products page (Amazon Associates) to the YouTube description."""
+    if SHOP_URL in description:
+        return description
+    line = ("\n\n🛒 Animal books & gear we love: " + SHOP_URL +
+            "\n(As an Amazon Associate I earn from qualifying purchases.)")
+    return (description.rstrip() + line)[:4990]
+
+
 def upload():
     if os.getenv("AUTO_UPLOAD", "").lower() != "true":
         log("AUTO_UPLOAD is not true, skipping YouTube upload")
@@ -1154,7 +1166,7 @@ def upload():
                         scopes=["https://www.googleapis.com/auth/youtube.upload"])
     yt = gbuild("youtube", "v3", credentials=creds)
     meta = json.loads((OUT / "meta.json").read_text())
-    body = {"snippet": {"title": meta["title"], "description": meta["description"],
+    body = {"snippet": {"title": meta["title"], "description": with_shop_link(meta["description"]),
                         "tags": meta["tags"][:30], "categoryId": "15"},  # 15 = Pets & Animals
             "status": {"privacyStatus": os.getenv("YT_PRIVACY", "public"),
                        "selfDeclaredMadeForKids": False}}
