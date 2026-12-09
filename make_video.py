@@ -604,7 +604,12 @@ def make_thumbnail(data, mode, fallback_img, seed):
         fake_image(raw, p["gen_w"], p["gen_h"], 3)
         ok = True
     else:
-        ok = get_image(prompt, raw, p["gen_w"], p["gen_h"], seed, p["ratio"])
+        ok = False
+        clip_name = (data.get("scenes") or [{}])[0].get("clip")
+        if short and clip_name:   # Short cover = first frame: a REAL photo looks trustworthy
+            ok = pixabay_photo(clip_name, raw, set(), vertical=True)
+        if not ok:
+            ok = get_image(prompt, raw, p["gen_w"], p["gen_h"], seed, p["ratio"])
     base = WORK / "thumb_base.jpg"
     fit_cover(raw if ok else fallback_img, W, H, base)
     img = Image.open(base).convert("RGB")
