@@ -187,6 +187,21 @@ def write_script(mode, history):
             "then a short intro, then each item (animal name + 3-4 scenes of facts), then an outro "
             "asking viewers to subscribe and comment."
         )
+        task += (
+            " LONG-VIDEO RETENTION (people must keep watching): "
+            "1) First 30 seconds: open with a short teaser of the most shocking moment of the whole "
+            "list (do not say which number it is), then promise a payoff, e.g. 'and number one is the "
+            "one nobody can explain'. No channel intro, no 'welcome'; the intro is at most 2 scenes. "
+            "2) Order the items from good to BEST - the strongest item is always number 1, at the end. "
+            "3) Each item is a mini-story: a hook line, the key facts, then a surprising twist. "
+            "4) Between items, one short bridge sentence that teases the next item "
+            "('but the next one is even stranger'). "
+            "5) About every 45 seconds change the pace: a direct question to the viewer, a vivid "
+            "comparison, or 'but here is the crazy part'. "
+            "6) Never repeat a fact, never pad, never say goodbye early. Outro at most 2 scenes: a "
+            "one-word question for the comments, then the subscribe line. "
+            "7) Every fact must be true and checkable; if unsure, leave it out."
+        )
     prompt = f"""You are the head writer of the YouTube channel "{CHANNEL_NAME}" (amazing animal facts for a general audience of teens and adults in the USA, UK, Canada and Australia).
 
 {task}
