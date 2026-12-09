@@ -749,7 +749,28 @@ def _keywords(text):
 
 
 BAD_TAGS = {"ai", "generated", "3d", "render", "rendering", "illustration", "cartoon",
-            "animation", "animated", "drawing", "clipart", "vector", "toy", "statue", "logo"}
+            "animation", "animated", "drawing", "clipart", "vector", "toy", "statue", "logo",
+            "screen", "greenscreen", "chroma", "chromakey", "keying", "isolated", "transparent",
+            "alpha", "matte"}
+
+
+def _is_greenscreen(path):
+    """True if a frame of the clip is mostly pure chroma-key green (a green-screen clip)."""
+    try:
+        for t in ("1", "3"):
+            raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", t, "-i", str(path),
+                                  "-frames:v", "1", "-vf", "scale=48:48", "-f", "rawvideo",
+                                  "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=60).stdout
+            n = len(raw) // 3
+            if not n:
+                continue
+            green = sum(1 for i in range(0, n * 3, 3)
+                        if raw[i + 1] > 150 and raw[i] < 110 and raw[i + 2] < 110)
+            if green / n > 0.2:
+                return True
+    except Exception:
+        return False
+    return False
 
 
 def _tags_match(query, tags):
@@ -804,6 +825,9 @@ def pixabay_video(query, dst, avoid, min_secs=4):
         except Exception:
             continue
         avoid.add(vid_id)
+        if _is_greenscreen(dst):
+            log(f"  skipped green-screen clip for '{query}'")
+            continue
         log(f"  video clip for '{query}': {h.get('tags', '')[:60]}")
         return dst, w, h_
     return None
@@ -969,8 +993,14 @@ def build(mode):
             fake_image(raw, p["gen_w"], p["gen_h"], i)
             ok = True
         else:
-            ok = get_image(sc["image_prompt"], raw, p["gen_w"], p["gen_h"], base_seed + i,
-                           p["ratio"])
+            ok = False
+            if i == 0 and sc.get("clip"):   # first frame decides the swipe: show the REAL animal
+                ok = pixabay_photo(sc["clip"], raw, used_photos, vertical=p["H"] > p["W"])
+                if ok:
+                    log("  opening picture: real photo of the animal")
+            if not ok:
+                ok = get_image(sc["image_prompt"], raw, p["gen_w"], p["gen_h"], base_seed + i,
+                               p["ratio"])
             if not ok:   # AI pictures out of quota: use a real photo of the animal instead
                 q = sc.get("clip") or data.get("topic", "")
                 ok = pixabay_photo(q, raw, used_photos, vertical=p["H"] > p["W"])
