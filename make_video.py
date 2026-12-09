@@ -168,6 +168,15 @@ def write_script(mode, history):
         task = (
             "Write ONE YouTube Short about ONE surprising animal. Pick an animal or a fact "
             "that makes people say 'WOW' (weird abilities, records, strange behaviour). "
+            "WHAT WORKS ON THIS CHANNEL (real data): an animal DOING something shocking or "
+            "dangerous - a body part used as a weapon, mind control, defying gravity, cheating "
+            "death (e.g. a newt that stabs with its own ribs, a wasp that turns roaches into "
+            "zombies, a goat climbing a vertical dam wall, an immortal jellyfish). WHAT FAILS: "
+            "'cute' or 'happiest animal' topics, and many deep-sea fish in a row. "
+            "Pick an animal with plenty of real photos and footage (not an obscure species). "
+            "VARIETY: the last topics were: " + (", ".join(history[-3:]) or "none") + ". "
+            "Choose a DIFFERENT habitat and animal group than those (land/air/water, mammal/"
+            "insect/reptile/bird/fish). "
             "Scene 1 must be a scroll-stopping hook question or shocking statement (max 12 words). "
             "Last scene: a short question asking viewers to comment, then 'Follow for more wild facts!'"
         )
