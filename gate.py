@@ -21,8 +21,8 @@ STATE = Path(__file__).resolve().parent / "schedule_state.json"
 
 # weekday: None = every day, 6 = Sunday.  Times are UTC (Dubai = UTC+4).
 PLANS = {
-    # one long video on Sunday 04:43 UTC (8:43 AM Dubai); may be made up to 30 h late
-    "long": {"slots": [(6, 4, 43)], "window_h": 30, "min_gap_h": 0, "max_tries": 3},
+    # three long videos a week: Sun, Tue, Thu 04:43 UTC (8:43 AM Dubai); may be made up to 30 h late
+    "long": {"slots": [(6, 4, 43), (1, 4, 43), (3, 4, 43)], "window_h": 30, "min_gap_h": 0, "max_tries": 3},
     # two Shorts a day: 09:43 and 15:43 UTC (1:43 PM and 7:43 PM Dubai)
     "short": {"slots": [(None, 9, 43), (None, 15, 43)], "window_h": 6, "min_gap_h": 3, "max_tries": 3},
 }
