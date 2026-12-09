@@ -1208,7 +1208,8 @@ def upload():
     body = {"snippet": {"title": meta["title"], "description": with_shop_link(meta["description"]),
                         "tags": meta["tags"][:30], "categoryId": "15"},  # 15 = Pets & Animals
             "status": {"privacyStatus": os.getenv("YT_PRIVACY", "public"),
-                       "selfDeclaredMadeForKids": False}}
+                       "selfDeclaredMadeForKids": False,
+                       "containsSyntheticMedia": True}}
     req = yt.videos().insert(part="snippet,status", body=body,
                              media_body=MediaFileUpload(str(OUT / "video.mp4"), resumable=True,
                                                         chunksize=8 * 1024 * 1024))
