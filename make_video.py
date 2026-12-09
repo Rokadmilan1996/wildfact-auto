@@ -161,7 +161,7 @@ def _gemini_once(prompt):
     raise RuntimeError("Gemini failed. Last error: " + str(last_err))
 
 
-def write_script(mode, history):
+def _write_script(mode, history):
     p = PROFILES[mode]
     used = ", ".join(history[-300:]) or "none yet"
     if mode == "short":
@@ -238,11 +238,93 @@ Return ONLY valid JSON in this exact shape:
   "scenes": [{{"text": "narration", "clip": "animal name", "image_prompt": "visual description"}}]
 }}"""
     data = gemini(prompt)
-    scenes = [s for s in data.get("scenes", []) if s.get("text") and s.get("image_prompt")]
-    if len(scenes) < 4:
-        raise RuntimeError("Script too short, Gemini answer: " + json.dumps(data)[:500])
-    data["scenes"] = scenes
-    return data
+    for attempt in range(3):
+        if not isinstance(data, dict):
+            data = {}
+        scenes = [s for s in data.get("scenes", [])
+                  if isinstance(s, dict) and s.get("text") and s.get("image_prompt")]
+        if len(scenes) < 4:
+            if attempt > 0:
+                log("Re-draft came back broken, trying another animal")
+                raise FactCheckFailed(data.get("topic") or data.get("title", "?"))
+            raise RuntimeError("Script too short, Gemini answer: " + json.dumps(data)[:500])
+        data["scenes"] = scenes
+        problems = fact_check(data)
+        if not problems:
+            log("Fact-check: OK")
+            return data
+        log("Fact-check found problems:", problems)
+        if attempt == 2:
+            break
+        data = gemini(prompt + "\n\nKeep the SAME animal(s). Your previous draft had these accuracy "
+                      "problems - fix exactly these (correct the claim, or remove it if unsure) and "
+                      "change nothing else that is correct:\n- " + "\n- ".join(problems)
+                      + "\n\nPrevious draft:\n" + json.dumps(data))
+    raise FactCheckFailed(data.get("topic") or data.get("title", "?"))
+
+
+class FactCheckFailed(RuntimeError):
+    def __init__(self, topic):
+        super().__init__(f"Topic '{topic}' did not pass the fact-check")
+        self.topic = topic
+
+
+def write_script(mode, history):
+    """Two different animals at most; each gets up to 3 fact-checked drafts."""
+    skip = []
+    for _ in range(2):
+        try:
+            return _write_script(mode, history + skip)
+        except FactCheckFailed as e:
+            log(str(e), "- trying a different animal")
+            skip.append(e.topic)
+    raise RuntimeError("Two topics failed the fact-check - no video this time")
+
+
+def fact_check(data):
+    """Second, strict Gemini pass. Returns a list of serious problems (empty = OK)."""
+    narration = "\n".join(s["text"] for s in data["scenes"])
+    prompt = f"""You are a careful zoology fact-checker for a wildlife documentary channel.
+
+Check this narration and title. Report a problem ONLY if you are confident it is real:
+- MAJOR: a statement presented as fact that is false or invented, a wrong animal name, a wrong
+  number (size, speed, venom, lifespan, distance), a wrong place/habitat, a myth presented as fact,
+  or a claim mixed up between two different species.
+- MINOR: anything else (slightly vague wording, simplification, rounding).
+Always MAJOR: a myth or debunked claim told as true; the wrong species; anything that is "actually"
+different from what the narration says.
+Do not report a problem if the text already says the correct thing.
+
+TITLE: {data.get('title', '')}
+NARRATION:
+{narration}
+
+Return ONLY JSON: {{"problems": [{{"severity": "MAJOR" or "MINOR", "issue": "short description"}}]}}
+(empty list if all is fine)."""
+    try:
+        res = gemini(prompt)
+    except Exception as e:
+        log("  fact-check unavailable:", e)
+        return ["fact-check could not run"]
+    major = []
+    for x in (res.get("problems", []) if isinstance(res, dict) else []):
+        if isinstance(x, dict):
+            sev, issue = str(x.get("severity", "")).upper(), str(x.get("issue", "")).strip()
+        else:
+            sev, issue = "MAJOR", str(x).strip()
+        if not issue:
+            continue
+        low = issue.lower()
+        serious = any(w in low for w in (
+            "hoax", "myth", "fabricat", "fictional", "invented", "not an actual", "never happened",
+            "not true", "false", "incorrect", "wrong", "inaccurate", "mistaken", "misattribut",
+            "actually", "not real", "no evidence", "urban legend", "debunked",
+            "but the text", "but the narration", "whereas", "frames it as", "claims that"))
+        if sev.startswith("MAJOR") or serious:
+            major.append(issue)
+        else:
+            log("  fact-check note (minor, ignored):", issue[:160])
+    return major
 
 
 def fake_script(mode):
