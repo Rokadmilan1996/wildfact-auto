@@ -820,7 +820,7 @@ def pixabay_video(query, dst, avoid, min_secs=4):
         pick = None
         for size in ("large", "medium"):
             v = vids.get(size) or {}
-            if v.get("url") and v.get("width", 0) >= 960 and v.get("size", 0) < 60_000_000:
+            if v.get("url") and v.get("width", 0) >= 1280 and v.get("size", 0) < 60_000_000:
                 pick = v
                 break
         if not pick:
