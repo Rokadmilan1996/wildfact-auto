@@ -853,7 +853,7 @@ def pixabay_photo(query, dst, avoid, vertical=True):
             r = requests.get("https://pixabay.com/api/", timeout=40, params={
                 "key": PIXABAY_KEY, "q": query[:100], "image_type": "photo",
                 "safesearch": "true", "per_page": 40, "orientation": orient,
-                "order": "popular"})
+                "min_width": 1280, "min_height": 1280, "order": "popular"})
             hits = r.json().get("hits", [])
         except Exception as e:
             log("  pixabay photo error", e)
@@ -864,13 +864,15 @@ def pixabay_photo(query, dst, avoid, vertical=True):
                 continue
             if not _tags_match(query, h.get("tags", "")):
                 continue
-            url = h.get("largeImageURL") or h.get("webformatURL")
-            if not url or min(h.get("imageWidth", 0), h.get("imageHeight", 0)) < 900:
+            url = h.get("fullHDURL") or h.get("imageURL") or h.get("largeImageURL")
+            if not url or min(h.get("imageWidth", 0), h.get("imageHeight", 0)) < 1280:
                 continue
             try:
                 data = requests.get(url, timeout=60).content
                 dst.write_bytes(data)
                 Image.open(dst).verify()
+                if min(Image.open(dst).size) < 720:      # HD only: skip small pictures
+                    continue
             except Exception:
                 continue
             avoid.add(pid)
