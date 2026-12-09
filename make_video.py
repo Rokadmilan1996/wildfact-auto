@@ -210,7 +210,7 @@ STRICT RULES
 - Title: catchy, curiosity-driven, max 70 characters, no clickbait lies{', end it with #Shorts' if mode == 'short' else ''}.
 - Description: 2-3 engaging sentences + a subscribe line + 5 relevant hashtags.
 - Tags: 15 relevant search tags.
-- THUMBNAIL (very important for clicks): thumb_text = 2 to 4 shocking words in CAPITALS that create huge curiosity, like "IT SHOOTS BLOOD", "NEVER TOUCH THIS", "IT FREEZES SOLID". It must be TRUE to the video (curiosity, not lies). thumb_prompt = one dramatic image: extreme close-up of the real animal (common + scientific name) at the most shocking moment of the story, intense eyes looking at the camera, dramatic lighting, simple background, the animal filling most of the frame.
+- THUMBNAIL (very important for clicks): thumb_text = 2 to 4 shocking words in CAPITALS that create huge curiosity, like "IT SHOOTS BLOOD", "NEVER TOUCH THIS", "IT FREEZES SOLID". It must be TRUE to the video (curiosity, not lies). thumb_prompt = one dramatic image: extreme close-up of the real animal (common + scientific name) at the most shocking moment of the story, intense eyes looking at the camera, dramatic lighting, simple background, the animal filling most of the frame. thumb_text and thumb_prompt MUST be about the SAME animal (if the text says "860 VOLT SHOCK", the picture must be the electric eel, not another animal). For a long list video, use the most famous or scariest animal of the list for both.
 
 Return ONLY valid JSON in this exact shape:
 {{
