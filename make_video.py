@@ -1109,9 +1109,9 @@ def build(mode):
             ok = True
         else:
             ok = False
-            if i == 0 and sc.get("clip"):   # first frame decides the swipe: show the REAL animal
+            if sc.get("clip"):   # a REAL photo of the right animal beats an AI guess (AI often
                 ok = pixabay_photo(sc["clip"], raw, used_photos, vertical=p["H"] > p["W"])
-                if ok:
+                if ok and i == 0:  # draws rare species wrong); AI only when no photo is left
                     log("  opening picture: real photo of the animal")
             if not ok:
                 ok = get_image(sc["image_prompt"], raw, p["gen_w"], p["gen_h"], base_seed + i,
