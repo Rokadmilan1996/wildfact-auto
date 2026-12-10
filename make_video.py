@@ -887,16 +887,20 @@ def _is_greenscreen(path):
 
 
 def _tags_match(query, tags):
-    """The stock item must show the animal itself: the main animal word (last word of the
-    name, e.g. 'newt' in 'ribbed newt') must be in the tags, and no AI/cartoon/toy items."""
+    """The stock item must show the animal itself: every word of the animal name
+    (e.g. 'cone' and 'snail' in 'cone snail') must be in the tags, and no AI/cartoon/toy items."""
     words = [w for w in re.findall(r"[a-z0-9]+", query.lower()) if len(w) > 2 and w not in STOP]
     tagw = _keywords(tags)
     if tagw & BAD_TAGS:
         return False
     if not words:
         return True
-    head = words[-1]
-    return head in tagw or (head.endswith("s") and head[:-1] in tagw) or (head + "s") in tagw
+    def has(w):
+        return (w in tagw or (w.endswith("s") and w[:-1] in tagw) or (w + "s") in tagw
+                or (w + "es") in tagw or (w.endswith("es") and w[:-2] in tagw))
+    # EVERY word of the animal name must be in the tags: 'cone snail' needs 'cone' too,
+    # otherwise a plain garden snail would be shown for a cone snail (wrong animal).
+    return all(has(w) for w in words)
 
 
 # ----------------------------------------------------------------- real video clips (Pixabay)
