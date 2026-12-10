@@ -891,6 +891,13 @@ def _is_greenscreen(path):
     return False
 
 
+NAME_EXTRAS = {"common", "southern", "northern", "eastern", "western", "central", "giant", "great",
+               "greater", "lesser", "little", "small", "big", "large", "dwarf", "pygmy", "wild",
+               "american", "african", "asian", "european", "australian", "indian", "chinese",
+               "japanese", "arctic", "antarctic", "tropical", "head", "face", "eye", "eyes", "foot",
+               "feet", "claw", "claws", "tail", "close", "closeup", "baby", "adult", "male", "female"}
+
+
 def _tags_match(query, tags):
     """The stock item must show the animal itself: every word of the animal name
     (e.g. 'cone' and 'snail' in 'cone snail') must be in the tags, and no AI/cartoon/toy items."""
@@ -905,7 +912,10 @@ def _tags_match(query, tags):
                 or (w + "es") in tagw or (w.endswith("es") and w[:-2] in tagw))
     # EVERY word of the animal name must be in the tags: 'cone snail' needs 'cone' too,
     # otherwise a plain garden snail would be shown for a cone snail (wrong animal).
-    return all(has(w) for w in words)
+    # Place/size words and body parts ('southern', 'giant', 'head') are not needed: stock
+    # photos of a southern cassowary are simply tagged 'cassowary'.
+    need = [w for w in words if w not in NAME_EXTRAS] or words[-1:]
+    return all(has(w) for w in need)
 
 
 # ----------------------------------------------------------------- real video clips (Pixabay)
