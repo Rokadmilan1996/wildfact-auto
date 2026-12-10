@@ -177,7 +177,12 @@ def _write_script(mode, history):
             "VARIETY: the last topics were: " + (", ".join(history[-3:]) or "none") + ". "
             "Choose a DIFFERENT habitat and animal group than those (land/air/water, mammal/"
             "insect/reptile/bird/fish). "
-            "Scene 1 must be a scroll-stopping hook question or shocking statement (max 12 words). "
+            "FIRST 2 SECONDS (most viewers decide here): scene 1 is ONE punchy statement of max 10 words "
+            "that names the subject and its single most shocking TRUE fact, e.g. 'This snail can kill a human in minutes.'. "
+            "A statement, not a question; no setup, no 'Did you know'. Scene 2 immediately opens a "
+            "question that only the last scenes answer. "
+            "SHORT TITLE: max 50 characters before #Shorts, starts with the subject's name or 'This', "
+            "one strong verb, a clear curiosity gap, e.g. 'This Snail Can Kill You in Minutes #Shorts'. "
             "Last scene: a short question asking viewers to comment, then 'Follow for more wild facts!'"
         )
     else:
