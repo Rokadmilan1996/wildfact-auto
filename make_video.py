@@ -870,7 +870,9 @@ def _keywords(text):
 BAD_TAGS = {"ai", "generated", "3d", "render", "rendering", "illustration", "cartoon",
             "animation", "animated", "drawing", "clipart", "vector", "toy", "statue", "logo",
             "screen", "greenscreen", "chroma", "chromakey", "keying", "isolated", "transparent",
-            "alpha", "matte"}
+            "alpha", "matte", "sculpture", "figurine", "artwork", "art", "metal", "craft",
+            "carving", "souvenir", "decoration", "ornament", "plush", "stuffed", "taxidermy",
+            "skeleton", "fossil", "museum"}
 
 
 def _is_greenscreen(path):
@@ -1116,6 +1118,7 @@ def build(mode):
     used_clips = set()
     used_photos = set()
     real_pool = []
+    reuse_count = 0
     if not TEST_MODE and PIXABAY_KEY:
         for i, sc in enumerate(data["scenes"]):
             if i % 2 == 1 and sc.get("clip"):         # every 2nd scene: real footage of the animal
@@ -1138,8 +1141,11 @@ def build(mode):
                     keep = WORK / f"real{i:03d}.jpg"
                     shutil.copyfile(raw, keep)
                     real_pool.append(keep)
-                elif real_pool:   # no NEW photo left: reuse a real one (mirrored, other crop)
-                    src = real_pool[i % len(real_pool)]
+                elif real_pool and len(real_pool) >= 2 and reuse_count < len(real_pool):
+                    # no NEW photo left: reuse each real one at most once more (mirrored);
+                    # with only 1 photo the whole video would show the same picture
+                    src = real_pool[reuse_count % len(real_pool)]
+                    reuse_count += 1
                     try:
                         Image.open(src).convert("RGB").transpose(
                             Image.FLIP_LEFT_RIGHT).save(raw, quality=95)
