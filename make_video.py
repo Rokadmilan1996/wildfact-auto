@@ -18,6 +18,7 @@ Usage:
   python make_video.py upload       -> upload to YouTube (only if AUTO_UPLOAD=true)
 """
 
+import shutil
 import asyncio
 import json
 import os
@@ -1114,6 +1115,7 @@ def build(mode):
     moving = [None] * n
     used_clips = set()
     used_photos = set()
+    real_pool = []
     if not TEST_MODE and PIXABAY_KEY:
         for i, sc in enumerate(data["scenes"]):
             if i % 2 == 1 and sc.get("clip"):         # every 2nd scene: real footage of the animal
@@ -1132,6 +1134,19 @@ def build(mode):
                 ok = pixabay_photo(sc["clip"], raw, used_photos, vertical=p["H"] > p["W"])
                 if ok and i == 0:  # draws rare species wrong); AI only when no photo is left
                     log("  opening picture: real photo of the animal")
+                if ok:
+                    keep = WORK / f"real{i:03d}.jpg"
+                    shutil.copyfile(raw, keep)
+                    real_pool.append(keep)
+                elif real_pool:   # no NEW photo left: reuse a real one (mirrored, other crop)
+                    src = real_pool[i % len(real_pool)]
+                    try:
+                        Image.open(src).convert("RGB").transpose(
+                            Image.FLIP_LEFT_RIGHT).save(raw, quality=95)
+                        ok = True
+                        log(f"  reused real photo {src.name} (no new photo; better than AI)")
+                    except Exception as e:
+                        log("  reuse failed:", e)
             if not ok:
                 ok = get_image(sc["image_prompt"], raw, p["gen_w"], p["gen_h"], base_seed + i,
                                p["ratio"])
