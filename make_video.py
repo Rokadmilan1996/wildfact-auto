@@ -172,7 +172,7 @@ def _write_script(mode, history):
             "WHAT WORKS ON THIS CHANNEL (real data): an animal DOING something shocking or "
             "dangerous - a body part used as a weapon, mind control, defying gravity, cheating "
             "death (e.g. a newt that stabs with its own ribs, a wasp that turns roaches into "
-            "zombies, a goat climbing a vertical dam wall, an immortal jellyfish). WHAT FAILS: "
+            "zombies, a goat climbing a vertical dam wall, an immortal jellyfish, a familiar-looking animal with a hidden deadly secret like the platypus venom spur or a cone snail). WHAT FAILS: "
             "'cute' or 'happiest animal' topics, and many deep-sea fish in a row. "
             "Pick an animal with plenty of real photos and footage (not an obscure species). "
             "VARIETY: the last topics were: " + (", ".join(history[-3:]) or "none") + ". "
@@ -182,7 +182,7 @@ def _write_script(mode, history):
             "that names the subject and its single most shocking TRUE fact, e.g. 'This snail can kill a human in minutes.'. "
             "A statement, not a question; no setup, no 'Did you know'. Scene 2 immediately opens a "
             "question that only the last scenes answer. "
-            "SHORT TITLE: max 50 characters before #Shorts, starts with the subject's name or 'This', "
+            "SHORT TITLE: max 50 characters before #Shorts. Best titles on this channel name the animal and the shocking action: 'The Wasp That Turns Roaches Into Zombies', 'The Goat That Defies Gravity to Climb', 'Nature's Wolverine Turns Its Bones Into Weapons'. Use 'The [animal] That [shocking verb]...' or '[Animal] Hides a Deadly Secret'; avoid plain 'This X Can Kill You'. "
             "one strong verb, a clear curiosity gap, e.g. 'This Snail Can Kill You in Minutes #Shorts'. "
             "Last scene: a short question asking viewers to comment, then 'Follow for more wild facts!'"
         )
