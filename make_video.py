@@ -183,7 +183,7 @@ def _write_script(mode, history):
             "A statement, not a question; no setup, no 'Did you know'. Scene 2 immediately opens a "
             "question that only the last scenes answer. "
             "SHORT TITLE: max 50 characters before #Shorts. Best titles on this channel name the animal and the shocking action: 'The Wasp That Turns Roaches Into Zombies', 'The Goat That Defies Gravity to Climb', 'Nature's Wolverine Turns Its Bones Into Weapons'. Use 'The [animal] That [shocking verb]...' or '[Animal] Hides a Deadly Secret'; avoid plain 'This X Can Kill You'. "
-            "one strong verb, a clear curiosity gap, e.g. 'This Snail Can Kill You in Minutes #Shorts'. "
+            "one strong verb and a clear curiosity gap. "
             "Last scene: a short question asking viewers to comment, then 'Follow for more wild facts!'"
         )
     else:
