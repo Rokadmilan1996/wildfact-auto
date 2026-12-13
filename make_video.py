@@ -269,15 +269,22 @@ Return ONLY valid JSON in this exact shape:
   "scenes": [{{"text": "narration", "clip": "animal name", "image_prompt": "visual description"}}]
 }}"""
     data = gemini(prompt)
-    for _rep in range(2):                 # never make the same topic twice
-        same = _repeat_of(data, history)
-        if not same:
-            break
-        log(f"Topic repeats an earlier video ('{same}') - asking for a different one")
-        data = gemini(prompt + f"\n\nIMPORTANT: '{same}' was ALREADY covered. Pick a completely "
-                      "different topic that is not in the used list.")
+    for _rep in range(3):                 # never the same topic twice, and only animals
+        same = _repeat_of(data, history)  # that have real photos (AI pictures can run out)
+        if same:
+            log(f"Topic repeats an earlier video ('{same}') - asking for a different one")
+            data = gemini(prompt + f"\n\nIMPORTANT: '{same}' was ALREADY covered. Pick a "
+                          "completely different topic that is not in the used list.")
+            continue
+        nophoto = _without_photos(data, mode)
+        if nophoto:
+            log(f"Too few real photos of '{nophoto}' - asking for a better-known animal")
+            data = gemini(prompt + f"\n\nIMPORTANT: there are almost no photos of '{nophoto}'. "
+                          "Pick a different, better-photographed animal not in the used list.")
+            continue
+        break
     else:
-        if _repeat_of(data, history):
+        if _repeat_of(data, history) or _without_photos(data, mode):
             raise FactCheckFailed((data or {}).get("topic") or "repeat")
     for attempt in range(3):
         if not isinstance(data, dict):
@@ -1001,6 +1008,34 @@ def pixabay_video(query, dst, avoid, min_secs=4):
         log(f"  video clip for '{query}': {h.get('tags', '')[:60]}")
         return dst, w, h_
     return None
+
+
+def pixabay_photo_count(query):
+    """How many good real Pixabay photos show this animal (0 when no key / error)."""
+    if not (PIXABAY_KEY and query):
+        return 99           # cannot check - do not block the topic
+    try:
+        r = requests.get("https://pixabay.com/api/", timeout=40, params={
+            "key": PIXABAY_KEY, "q": query[:100], "image_type": "photo", "safesearch": "true",
+            "per_page": 50, "min_width": 1280, "min_height": 1280})
+        hits = r.json().get("hits", [])
+    except Exception:
+        return 99
+    return sum(1 for h in hits if _tags_match(query, h.get("tags", "")))
+
+
+def _without_photos(data, mode):
+    """Short: the main animal needs at least 3 real photos, else the video would need AI
+    pictures, and when the AI quota is out the whole run fails. Returns the name or None."""
+    if mode != "short" or not isinstance(data, dict):
+        return None
+    scenes = [s for s in data.get("scenes", []) if isinstance(s, dict)]
+    name = (scenes[0].get("clip") if scenes else "") or ""
+    if not name:
+        return None
+    n = pixabay_photo_count(name)
+    log(f"  real photos available for '{name}': {n}")
+    return name if n < 3 else None
 
 
 def pixabay_photo(query, dst, avoid, vertical=True):
