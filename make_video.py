@@ -1407,13 +1407,16 @@ def notify(link):
 SHOP_URL = "https://rokadmilan1996.github.io/wildfact-auto/"
 
 
-def with_shop_link(description):
-    """Add the channel's recommended-products page (Amazon Associates) to the YouTube description."""
+def with_shop_link(description, title=""):
+    """Add the channel's recommended-products page (Amazon Associates) to the YouTube description.
+    Long videos: link on the FIRST lines (visible without "more"; links in long-video descriptions
+    are clickable). Shorts: at the end, as before."""
     if SHOP_URL in description:
         return description
-    line = ("\n\n🛒 Animal books & gear we love: " + SHOP_URL +
-            "\n(As an Amazon Associate I earn from qualifying purchases.)")
-    return (description.rstrip() + line)[:4990]
+    link = "🛒 Animal books & gear we love: " + SHOP_URL + "\n(As an Amazon Associate I earn from qualifying purchases.)"
+    if "#shorts" not in title.lower():
+        return (link + "\n\n" + description.strip())[:4990]
+    return (description.rstrip() + "\n\n" + link)[:4990]
 
 
 def upload():
@@ -1430,7 +1433,7 @@ def upload():
                         scopes=["https://www.googleapis.com/auth/youtube.upload"])
     yt = gbuild("youtube", "v3", credentials=creds)
     meta = json.loads((OUT / "meta.json").read_text())
-    body = {"snippet": {"title": meta["title"], "description": with_shop_link(meta["description"]),
+    body = {"snippet": {"title": meta["title"], "description": with_shop_link(meta["description"], meta["title"]),
                         "tags": meta["tags"][:30], "categoryId": "15"},  # 15 = Pets & Animals
             "status": {"privacyStatus": os.getenv("YT_PRIVACY", "public"),
                        "selfDeclaredMadeForKids": False,
