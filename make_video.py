@@ -213,9 +213,10 @@ def _write_script(mode, history):
         )
     else:
         task = (
-            "Write ONE long YouTube video (about 8 minutes) as a countdown list, for example "
-            "'10 Animals With Superpowers' or '12 Deadliest Ocean Creatures'. Start with a strong hook, "
-            "then a short intro, then each item (animal name + 3-4 scenes of facts), then an outro "
+            "Write ONE long YouTube video (about 8 minutes) as a countdown list of EXACTLY 7 animals, "
+            "for example '7 Animals With Superpowers' or '7 Deadliest Ocean Creatures'. Pick only "
+            "well-studied, well-known animals whose facts are easy to verify. Start with a strong hook, "
+            "then a short intro, then each item (animal name + 5-6 scenes of facts), then an outro "
             "asking viewers to subscribe and comment."
         )
         task += (
@@ -286,7 +287,8 @@ Return ONLY valid JSON in this exact shape:
     else:
         if _repeat_of(data, history) or _without_photos(data, mode):
             raise FactCheckFailed((data or {}).get("topic") or "repeat")
-    for attempt in range(3):
+    tries = 4 if mode == "long" else 3
+    for attempt in range(tries):
         if not isinstance(data, dict):
             data = {}
         scenes = [s for s in data.get("scenes", [])
@@ -302,8 +304,20 @@ Return ONLY valid JSON in this exact shape:
             log("Fact-check: OK")
             return data
         log("Fact-check found problems:", problems)
-        if attempt == 2:
+        if attempt == tries - 1:
             break
+        if mode == "long" and attempt >= 1:
+            # A list video: instead of dropping the whole video, swap out the animals whose facts
+            # keep failing for other well-documented animals. The full fact-check runs again.
+            log("  replacing the list items that keep failing with different animals")
+            data = gemini(prompt + "\n\nYour previous draft (below) still had these accuracy "
+                          "problems:\n- " + "\n- ".join(problems) + "\n\nREMOVE every list item "
+                          "(animal) that any problem is about and REPLACE it with a DIFFERENT, very "
+                          "well-studied animal with only textbook facts. Keep the other items exactly "
+                          "as they are, keep exactly 7 items, renumber the countdown, and update the "
+                          "title, thumbnail and intro if they mention a removed animal.\n\n"
+                          "Previous draft:\n" + json.dumps(data))
+            continue
         data = gemini(prompt + "\n\nKeep the SAME animal(s). Your previous draft had these accuracy "
                       "problems - fix exactly these (correct the claim, or remove it if unsure) and "
                       "change nothing else that is correct:\n- " + "\n- ".join(problems)
