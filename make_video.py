@@ -220,19 +220,27 @@ def ensure_length(data, prompt, p):
     return best
 
 
-def _name_the_animal(data):
-    """Viewers complain when a Short never says which animal it is. If the animal's common name
-    (the scene 'clip' name) is not spoken in the first two scenes, add a short naming line."""
+def _name_the_animal(data, at_end=False):
+    """Viewers complain when a Short never says which animal it is. Normal Shorts: the common
+    name (scene 'clip' name) must be spoken in the first two scenes. 'Guess the animal' Shorts:
+    it must be revealed in the last scene. A short naming line is added if it is missing."""
     scenes = [x for x in data.get("scenes", []) if isinstance(x, dict)]
     name = (scenes[0].get("clip") or "").strip() if scenes else ""
     if not name or len(scenes) < 2:
         return data
     words = [w for w in re.findall(r"[a-z]+", name.lower()) if w not in NAME_EXTRAS] or \
         re.findall(r"[a-z]+", name.lower())
+    nice = " ".join(w.capitalize() if w.islower() else w for w in name.split())
+    if at_end:
+        last = str(scenes[-1].get("text", "")).lower()
+        if words and all(w in last for w in words):
+            return data
+        scenes[-1]["text"] = f"It's the {nice}! " + str(scenes[-1].get("text", "")).strip()
+        log(f"  added the animal's name to the last scene: {nice}")
+        return data
     early = " ".join(str(x.get("text", "")) for x in scenes[:2]).lower()
     if words and all(w in early for w in words):
         return data
-    nice = " ".join(w.capitalize() if w.islower() else w for w in name.split())
     scenes[1]["text"] = f"This is the {nice}. " + str(scenes[1].get("text", "")).strip()
     log(f"  added the animal's name to scene 2: {nice}")
     return data
@@ -240,6 +248,11 @@ def _name_the_animal(data):
 
 def _write_script(mode, history):
     p = PROFILES[mode]
+    # Half of the Shorts use the "guess the animal" format (name revealed in the last scene),
+    # the other half name the animal at the start - compare their views after a week.
+    guess = mode == "short" and random.random() < 0.5
+    if guess:
+        log("Format: GUESS THE ANIMAL (name revealed at the end)")
     used = ", ".join(history[-300:]) or "none yet"
     if mode == "short":
         task = (
@@ -262,6 +275,18 @@ def _write_script(mode, history):
             "one strong verb and a clear curiosity gap. "
             "Last scene: a short question asking viewers to comment, then 'Follow for more wild facts!'"
         )
+        if guess:
+            task += (
+                " FORMAT FOR THIS SHORT - 'GUESS THE ANIMAL' (this overrides the naming rules above): "
+                "do NOT say or write the animal's name anywhere until the LAST scene. Scene 1 (max 10 "
+                "words) is a fun challenge with its most shocking true fact, e.g. 'Can you guess which "
+                "animal crushes bones with one bite?'. Middle scenes: one surprising clue per scene, "
+                "from hardest to easiest, still without the name. LAST scene (under 22 words): reveal "
+                "the name clearly ('It's the Tasmanian devil!'), then 'Did you guess it? Comment below!'. "
+                "Do not tell viewers to 'watch till the end'. TITLE (max 50 characters, no animal name): "
+                "start with 'Guess' or 'Can You Guess', e.g. 'Can You Guess This Bone-Crushing Animal?'. "
+                "The description may name the animal."
+            )
     else:
         task = (
             "Write ONE long YouTube video (about 8 minutes) as a countdown list of EXACTLY 7 animals, "
@@ -340,7 +365,7 @@ Return ONLY valid JSON in this exact shape:
         if _repeat_of(data, history) or _without_photos(data, mode):
             raise FactCheckFailed((data or {}).get("topic") or "repeat")
     if mode == "short" and isinstance(data, dict):
-        data = _name_the_animal(data)
+        data = _name_the_animal(data, at_end=guess)
     if mode == "long" and isinstance(data, dict):   # long lists often come out ~5 min
         data = ensure_length(data, prompt, p)
     tries = 4 if mode == "long" else 3
