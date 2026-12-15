@@ -220,6 +220,24 @@ def ensure_length(data, prompt, p):
     return best
 
 
+def _name_the_animal(data):
+    """Viewers complain when a Short never says which animal it is. If the animal's common name
+    (the scene 'clip' name) is not spoken in the first two scenes, add a short naming line."""
+    scenes = [x for x in data.get("scenes", []) if isinstance(x, dict)]
+    name = (scenes[0].get("clip") or "").strip() if scenes else ""
+    if not name or len(scenes) < 2:
+        return data
+    words = [w for w in re.findall(r"[a-z]+", name.lower()) if w not in NAME_EXTRAS] or \
+        re.findall(r"[a-z]+", name.lower())
+    early = " ".join(str(x.get("text", "")) for x in scenes[:2]).lower()
+    if words and all(w in early for w in words):
+        return data
+    nice = " ".join(w.capitalize() if w.islower() else w for w in name.split())
+    scenes[1]["text"] = f"This is the {nice}. " + str(scenes[1].get("text", "")).strip()
+    log(f"  added the animal's name to scene 2: {nice}")
+    return data
+
+
 def _write_script(mode, history):
     p = PROFILES[mode]
     used = ", ".join(history[-300:]) or "none yet"
@@ -273,6 +291,7 @@ def _write_script(mode, history):
 
 RETENTION (very important - viewers swipe away within 2 seconds)
 - Scene 1: open with the single most surprising TRUE detail or a direct question, right in the middle of the story. Never start with "Did you know", "Hey guys", "In this video", "Welcome" or the channel name.
+- NAME THE ANIMAL: say its common name in the narration of scene 1 or scene 2 (viewers keep asking "what animal is this?"), and start the description with the animal's common name. In a list video, say each animal's name in its first scene.
 - Open a curiosity loop early (for example "but the strangest part came later") and pay it off near the end, so people keep watching.
 - Every scene must add a new surprising fact. No filler, no repeating, no slow introductions.
 - Final scene: one short, specific question viewers can answer in one or two words (for example "Aliens, weather or human error?" or "Would you touch it - yes or no?"), then the follow line. Keep the final scene under 20 words.
@@ -320,6 +339,8 @@ Return ONLY valid JSON in this exact shape:
     else:
         if _repeat_of(data, history) or _without_photos(data, mode):
             raise FactCheckFailed((data or {}).get("topic") or "repeat")
+    if mode == "short" and isinstance(data, dict):
+        data = _name_the_animal(data)
     if mode == "long" and isinstance(data, dict):   # long lists often come out ~5 min
         data = ensure_length(data, prompt, p)
     tries = 4 if mode == "long" else 3
