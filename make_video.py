@@ -187,6 +187,39 @@ def _repeat_of(data, history):
     return None
 
 
+def narration_words(data):
+    return sum(len(str(s.get("text", "")).split()) for s in data.get("scenes", [])
+               if isinstance(s, dict))
+
+
+def ensure_length(data, prompt, p):
+    """Flash-Lite often writes too little. If the draft is clearly shorter than asked, ask once
+    for a longer version of the same topic (keeps Shorts around 60-70 s)."""
+    want = int(p["words"].split()[0])
+    have = narration_words(data)
+    if have >= want * 0.85:
+        return data
+    log(f"Script has {have} words, wanted {p['words']} - asking for a longer version")
+    tries = 3 if want >= 600 else 1           # long videos: a 2-minute "long" video is not OK
+    best = data
+    for _ in range(tries):
+        have = narration_words(best)
+        try:
+            longer = gemini(prompt + f"\n\nYour previous draft (below) has only {have} words of narration. "
+                            f"Rewrite it about the SAME topic with {p['words']} words: add scenes with more "
+                            f"real, vivid details. Keep every fact accurate.\n\nPrevious draft:\n"
+                            + json.dumps(best))
+            if (isinstance(longer, dict) and narration_words(longer) > have
+                    and len(longer.get("scenes", [])) >= 4):
+                log(f"  longer draft: {narration_words(longer)} words")
+                best = longer
+        except Exception as e:
+            log("  could not get a longer draft:", e)
+        if narration_words(best) >= want * 0.85:
+            break
+    return best
+
+
 def _write_script(mode, history):
     p = PROFILES[mode]
     used = ", ".join(history[-300:]) or "none yet"
@@ -287,6 +320,8 @@ Return ONLY valid JSON in this exact shape:
     else:
         if _repeat_of(data, history) or _without_photos(data, mode):
             raise FactCheckFailed((data or {}).get("topic") or "repeat")
+    if mode == "long" and isinstance(data, dict):   # long lists often come out ~5 min
+        data = ensure_length(data, prompt, p)
     tries = 4 if mode == "long" else 3
     for attempt in range(tries):
         if not isinstance(data, dict):
