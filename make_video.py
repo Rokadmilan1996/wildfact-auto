@@ -263,6 +263,11 @@ def _write_script(mode, history):
             "death (e.g. a newt that stabs with its own ribs, a wasp that turns roaches into "
             "zombies, a goat climbing a vertical dam wall, an immortal jellyfish, a familiar-looking animal with a hidden deadly secret like the platypus venom spur or a cone snail). WHAT FAILS: "
             "'cute' or 'happiest animal' topics, and many deep-sea fish in a row. "
+            "WHAT VIEWERS SEARCH NOW (YouTube Research, Dec 2026): amazing insects, the smallest "
+            "insects/animals, the strongest animals, mysterious creatures, the weirdest sea creatures, "
+            "and 'why does animal X do Y' explained (e.g. why even orcas avoid an animal, why a warthog "
+            "lets mongooses clean it). Good angles: a strange animal BEHAVIOUR explained, or a record "
+            "holder (smallest, strongest, fastest). Never claim myths are real (no 'megalodon is alive'). "
             "Pick an animal with plenty of real photos and footage (not an obscure species). "
             "VARIETY: the last topics were: " + (", ".join(history[-3:]) or "none") + ". "
             "Choose a DIFFERENT habitat and animal group than those (land/air/water, mammal/"
@@ -290,7 +295,9 @@ def _write_script(mode, history):
     else:
         task = (
             "Write ONE long YouTube video (about 8 minutes) as a countdown list of EXACTLY 7 animals, "
-            "for example '7 Animals With Superpowers' or '7 Deadliest Ocean Creatures'. Pick only "
+            "for example '7 Animals With Superpowers', '7 Deadliest Ocean Creatures', '7 Smallest "
+            "Animals on Earth', '7 Strongest Animals for Their Size', '7 Weirdest Sea Creatures' or "
+            "'7 Animals Even Orcas Avoid' (these themes are what viewers search for now). Pick only "
             "well-studied, well-known animals whose facts are easy to verify. Start with a strong hook, "
             "then a short intro, then each item (animal name + 5-6 scenes of facts), then an outro "
             "asking viewers to subscribe and comment."
