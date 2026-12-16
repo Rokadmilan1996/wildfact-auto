@@ -281,7 +281,7 @@ def _write_script(mode, history):
             "question that only the last scenes answer. "
             "SHORT TITLE: max 50 characters before #Shorts. Best titles on this channel name the animal and the shocking action: 'The Wasp That Turns Roaches Into Zombies', 'The Goat That Defies Gravity to Climb', 'Nature's Wolverine Turns Its Bones Into Weapons'. Use 'The [animal] That [shocking verb]...' or '[Animal] Hides a Deadly Secret'; avoid plain 'This X Can Kill You'. "
             "one strong verb and a clear curiosity gap. "
-            "Last scene: a short question asking viewers to comment, then 'Follow for more wild facts!'"
+            "Last scene: a short question asking viewers to comment, then 'Subscribe for more wild facts!'"
         )
         if guess:
             task += (
@@ -329,7 +329,7 @@ RETENTION (very important - viewers swipe away within 2 seconds)
 - NAME THE ANIMAL: say its common name in the narration of scene 1 or scene 2 (viewers keep asking "what animal is this?"), and start the description with the animal's common name. In a list video, say each animal's name in its first scene.
 - Open a curiosity loop early (for example "but the strangest part came later") and pay it off near the end, so people keep watching.
 - Every scene must add a new surprising fact. No filler, no repeating, no slow introductions.
-- Final scene: one short, specific question viewers can answer in one or two words (for example "Aliens, weather or human error?" or "Would you touch it - yes or no?"), then the follow line. Keep the final scene under 20 words.
+- Final scene: one short, specific question viewers can answer in one or two words (for example "Aliens, weather or human error?" or "Would you touch it - yes or no?"), then the subscribe line (these videos are on YouTube: say 'Subscribe', never 'Follow'). Keep the final scene under 20 words.
 - Choose topics people already search for and talk about (famous names, places, creatures, events) and tell them from a fresh angle.
 - Title: put the most famous name or keyword in it (what people would type in search) plus a curiosity gap - still 100% honest.
 
@@ -1277,6 +1277,20 @@ def add_music(joined, final):
 
 
 
+def _subscribe_line(data):
+    """Videos go to YouTube, so the closing line must say 'subscribe', not 'follow'."""
+    subs = [(r"\bfollow us\b", "subscribe"), (r"\bfollow the channel\b", "subscribe to the channel"),
+            (r"\bfollow (?=for|along|now)", "subscribe ")]
+    for sc in data.get("scenes", []) if isinstance(data, dict) else []:
+        if isinstance(sc, dict) and isinstance(sc.get("text"), str):
+            t = sc["text"]
+            for a, b in subs:
+                t = re.sub(a, lambda m, b=b: b[0].upper() + b[1:] if m.group(0)[0] == "F" else b,
+                           t, flags=re.I)
+            sc["text"] = t
+    return data
+
+
 def build(mode):
     if not TEST_MODE:
         try:                                   # read-only: log early if the Instagram token stopped working
@@ -1294,6 +1308,7 @@ def build(mode):
     history = load_history()
     log("Writing script with Gemini...")
     data = fake_script(mode) if TEST_MODE else write_script(mode, history)
+    data = _subscribe_line(data)
     log("Topic:", data.get("topic"), "| scenes:", len(data["scenes"]))
 
     base_seed = random.randint(1, 10_000_000)
