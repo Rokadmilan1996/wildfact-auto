@@ -341,6 +341,8 @@ STRICT RULES
 - Title: catchy, curiosity-driven, max 70 characters, no clickbait lies{', end it with #Shorts' if mode == 'short' else ''}.
 - Description: 2-3 engaging sentences + a subscribe line + 5 relevant hashtags.
 - Tags: 15 relevant search tags.
+- search_question: the exact question a curious person would type into Google about this topic (max 60 characters, e.g. 'Why do tardigrades never die?').
+- related_questions: 2-3 other short questions people search that THIS script really answers (each max 60 characters).
 - THUMBNAIL (very important for clicks): thumb_text = 2 to 4 shocking words in CAPITALS that create huge curiosity, like "IT SHOOTS BLOOD", "NEVER TOUCH THIS", "IT FREEZES SOLID". It must be TRUE to the video (curiosity, not lies). thumb_prompt = one dramatic image: extreme close-up of the real animal (common + scientific name) at the most shocking moment of the story, intense eyes looking at the camera, dramatic lighting, simple background, the animal filling most of the frame. thumb_text and thumb_prompt MUST be about the SAME animal (if the text says "860 VOLT SHOCK", the picture must be the electric eel, not another animal). For a long list video, use the most famous or scariest animal of the list for both.
 
 Return ONLY valid JSON in this exact shape:
@@ -348,6 +350,8 @@ Return ONLY valid JSON in this exact shape:
   "topic": "short unique topic name, e.g. 'axolotl regeneration'",
   "title": "...",
   "description": "...",
+  "search_question": "...",
+  "related_questions": ["...", "..."],
   "tags": ["...", "..."],
   "thumb_text": "2-4 WORDS",
   "thumb_prompt": "...",
@@ -1407,6 +1411,17 @@ def build(mode):
     final = OUT / "video.mp4"
     add_music(joined, final)
 
+    if mode == "short":           # Google Web Story from the same pictures (never blocks the video)
+        try:
+            import web_story
+            web_story.save_story_assets(data, WORK, OUT)
+            url = web_story.story_url(OUT, ROOT / "docs")
+            if url:
+                data["description"] = (data.get("description", "").strip()
+                                       + f"\n\n📖 Read the picture story: {url}")
+        except Exception as e:
+            log("  web story assets skipped:", e)
+
     tags = [t.strip().lstrip("#") for t in data.get("tags", []) if t.strip()]
     meta = {"mode": mode, "topic": data.get("topic", ""), "title": data["title"][:100],
             "description": data.get("description", ""), "tags": tags,
@@ -1548,6 +1563,11 @@ def upload():
         _, resp = req.next_chunk(num_retries=8)   # retries network drops / 5xx by itself
     vid = resp["id"]
     log("Uploaded: https://youtu.be/" + vid)
+    try:                          # publish the Web Story only after the video is safely up
+        import web_story
+        web_story.publish_story(OUT, ROOT / "docs", vid)
+    except Exception as e:
+        log("  web story skipped:", e)
     thumb = OUT / "thumbnail.jpg"
     if thumb.exists():
         try:
