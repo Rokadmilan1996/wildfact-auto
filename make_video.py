@@ -167,7 +167,10 @@ _GENERIC = {"the", "a", "an", "of", "and", "in", "on", "at", "to", "with", "that
             "unsolved", "unexplained", "strange", "secret", "secrets", "shorts", "incident", "case",
             "story", "truth", "real", "history", "historical", "animal", "animals", "space", "facts",
             "fact", "why", "how", "what", "its", "his", "her", "their", "was", "were", "is", "are",
-            "can", "has", "have", "from", "into", "over", "still", "most", "world", "worlds"}
+            "can", "has", "have", "from", "into", "over", "still", "most", "world", "worlds",
+            # title words shared by many videos ("Can You Guess This Deadly Creature?")
+            "you", "guess", "deadly", "deadliest", "creature", "creatures", "hidden", "nature",
+            "earth", "which", "one", "ever", "times", "every"}
 
 
 def _key_words(text):
