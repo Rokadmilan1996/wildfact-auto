@@ -95,7 +95,7 @@ def log(*a):
 
 
 def run(cmd):
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=900)
     if r.returncode != 0:
         print(r.stderr[-3000:])
         raise RuntimeError("command failed: " + " ".join(cmd[:4]))
