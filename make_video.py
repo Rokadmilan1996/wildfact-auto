@@ -1735,6 +1735,7 @@ def instagram_post(video, meta):
         log("Instagram: IG_PAGE_TOKEN not set, skipping")
         return None
     try:
+        user_token = token
         _, token, ig = _wf_page(token)
         if not ig:
             log("Instagram: no Instagram account linked to the WildFact Page")
@@ -1749,9 +1750,11 @@ def instagram_post(video, meta):
             if not cid:
                 log("Instagram: could not create post:", str(r)[:300])
                 return None
+            # 1st try: the Page token; 2nd try: the person's own token (Meta's docs use the app user's token here)
+            up_token = token if attempt == 0 else user_token
             with open(video, "rb") as f:
                 up = requests.post(f"https://rupload.facebook.com/ig-api-upload/v27.0/{cid}",
-                                   headers={"Authorization": f"OAuth {token}", "offset": "0",
+                                   headers={"Authorization": f"OAuth {up_token}", "offset": "0",
                                             "file_size": str(size)}, data=f, timeout=600).json()
             if up.get("success"):
                 break
