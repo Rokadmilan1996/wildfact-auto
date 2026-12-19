@@ -1740,19 +1740,26 @@ def instagram_post(video, meta):
             log("Instagram: no Instagram account linked to the WildFact Page")
             return None
         size = video.stat().st_size
-        r = requests.post(f"{IG_GRAPH}/{ig}/media", timeout=60, data={
-            "media_type": "REELS", "upload_type": "resumable", "caption": instagram_caption(meta),
-            "share_to_feed": "true", "is_ai_generated": "true", "access_token": token}).json()
-        cid = r.get("id")
-        if not cid:
-            log("Instagram: could not create post:", str(r)[:300])
-            return None
-        with open(video, "rb") as f:
-            up = requests.post(f"https://rupload.facebook.com/ig-api-upload/v27.0/{cid}",
-                               headers={"Authorization": f"OAuth {token}", "offset": "0",
-                                        "file_size": str(size)}, data=f, timeout=600).json()
+        up, cid = {}, None
+        for attempt in range(2):                   # a fresh container + upload once more if Instagram says no
+            r = requests.post(f"{IG_GRAPH}/{ig}/media", timeout=60, data={
+                "media_type": "REELS", "upload_type": "resumable", "caption": instagram_caption(meta),
+                "share_to_feed": "true", "is_ai_generated": "true", "access_token": token}).json()
+            cid = r.get("id")
+            if not cid:
+                log("Instagram: could not create post:", str(r)[:300])
+                return None
+            with open(video, "rb") as f:
+                up = requests.post(f"https://rupload.facebook.com/ig-api-upload/v27.0/{cid}",
+                                   headers={"Authorization": f"OAuth {token}", "offset": "0",
+                                            "file_size": str(size)}, data=f, timeout=600).json()
+            if up.get("success"):
+                break
+            st = requests.get(f"{IG_GRAPH}/{cid}", timeout=60, params={
+                "fields": "status_code,status", "access_token": token}).json()
+            log(f"Instagram: video upload failed (try {attempt + 1}, {size // 1024} KB):", str(up)[:300], "| status:", str(st)[:200])
+            time.sleep(30)
         if not up.get("success"):
-            log("Instagram: video upload failed:", str(up)[:300])
             return None
         for _ in range(60):                       # wait up to ~10 min for Instagram to process
             time.sleep(10)
