@@ -472,6 +472,7 @@ Check this narration and title. Report a problem ONLY if you are confident it is
 Always MAJOR: a myth or debunked claim told as true; the wrong species; anything that is "actually"
 different from what the narration says.
 Do not report a problem if the text already says the correct thing.
+Ignore the friendly closing line (a holiday greeting such as "Merry Christmas!" or "Happy New Year!", a question to viewers, "Subscribe"): it is not a factual claim and is never a problem.
 
 TITLE: {data.get('title', '')}
 NARRATION:
