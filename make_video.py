@@ -379,7 +379,7 @@ Return ONLY valid JSON in this exact shape:
   "scenes": [{{"text": "narration", "clip": "animal name", "image_prompt": "visual description"}}]
 }}"""
     data = gemini(prompt)
-    for _rep in range(3):                 # never the same topic twice, and only animals
+    for _rep in range(5):                 # never the same topic twice, and only animals
         same = _repeat_of(data, history)  # that have real photos (AI pictures can run out)
         if same:
             log(f"Topic repeats an earlier video ('{same}') - asking for a different one")
@@ -447,13 +447,13 @@ class FactCheckFailed(RuntimeError):
 def write_script(mode, history):
     """Two different animals at most; each gets up to 3 fact-checked drafts."""
     skip = []
-    for _ in range(2):
+    for _ in range(3):
         try:
             return _write_script(mode, history + skip)
         except FactCheckFailed as e:
             log(str(e), "- trying a different animal")
             skip.append(e.topic)
-    raise RuntimeError("Two topics failed the fact-check - no video this time")
+    raise RuntimeError("Three topics failed the fact-check - no video this time")
 
 
 def fact_check(data):
