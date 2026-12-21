@@ -117,7 +117,7 @@ def save_history(items):
 
 
 # ----------------------------------------------------------------- 1. script
-def gemini(prompt, rounds=3):
+def gemini(prompt, rounds=5):
     """Try every model; if all fail (network drop, short outage, rate limit), wait and try again."""
     for rnd in range(1, rounds + 1):
         try:
@@ -379,12 +379,15 @@ Return ONLY valid JSON in this exact shape:
   "scenes": [{{"text": "narration", "clip": "animal name", "image_prompt": "visual description"}}]
 }}"""
     data = gemini(prompt)
+    _rejected = []
     for _rep in range(5):                 # never the same topic twice, and only animals
         same = _repeat_of(data, history)  # that have real photos (AI pictures can run out)
         if same:
             log(f"Topic repeats an earlier video ('{same}') - asking for a different one")
-            data = gemini(prompt + f"\n\nIMPORTANT: '{same}' was ALREADY covered. Pick a "
-                          "completely different topic that is not in the used list.")
+            _rejected.append(same)
+            data = gemini(prompt + "\n\nIMPORTANT: these were ALREADY covered: "
+                          + "; ".join(f"'{x}'" for x in _rejected) + ". Pick a "
+                          "completely different animal and topic that is not in the used list.")
             continue
         nophoto = _without_photos(data, mode)
         if nophoto:
