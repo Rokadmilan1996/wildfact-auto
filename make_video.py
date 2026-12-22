@@ -1646,8 +1646,15 @@ def with_shop_link(description, title=""):
         return description
     link = "🛒 Animal books & gear we love: " + SHOP_URL + "\n(As an Amazon Associate I earn from qualifying purchases.)"
     if "#shorts" not in title.lower():
-        return (link + "\n\n" + description.strip())[:4990]
-    return (description.rstrip() + "\n\n" + link)[:4990]
+        description = (link + "\n\n" + description.strip())
+    else:
+        description = (description.rstrip() + "\n\n" + link)
+    # owner 22 Dec 2026: our own kids' ebook link always on the very first line
+    return (EBOOK_LINE + "\n\n" + description)[:4990]
+
+
+EBOOK_URL = "https://payhip.com/b/ocFaE"
+EBOOK_LINE = "📘 NEW: 50 Amazing Animals - printable kids activity book: " + EBOOK_URL
 
 
 def upload():
@@ -1716,6 +1723,8 @@ def instagram_caption(meta, fb=False):
             tags.append(t)
     tags = tags[:20]
     parts = [title, desc,
+             ("📘 Kids activity book - 50 Amazing Animals: " + EBOOK_URL if fb
+              else "📘 Kids activity book - 50 Amazing Animals: link in bio"),
              ("Follow WildFact Official" if fb else "Follow @wildfact.official")
              + " for a new animal fact every day 🐾",
              "Made with AI tools (script, voice, some pictures).",

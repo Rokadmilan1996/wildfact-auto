@@ -226,6 +226,10 @@ def render_story(story, base_url, video_id):
                          '<amp-story-grid-layer template="vertical" class="end">'
                          f'<h2>This story answers</h2><ul class="qs">{items}</ul>'
                          '</amp-story-grid-layer>'))
+    out.append(_page("book", None,
+                     '<amp-story-grid-layer template="vertical" class="end">'
+                     '<h2>50 Amazing Animals</h2><p>Our printable kids activity book: fun facts, puzzles and coloring pages.</p></amp-story-grid-layer>',
+                     outlink=("https://payhip.com/b/ocFaE", "Get the kids book")))
     out.append(_page("picks", None,
                      '<amp-story-grid-layer template="vertical" class="end">'
                      '<h2>See it up close</h2><p>A beginner microscope shows tiny creatures like tardigrades in a drop of water.</p></amp-story-grid-layer>',
