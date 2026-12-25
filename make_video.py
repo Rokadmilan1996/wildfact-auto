@@ -296,6 +296,12 @@ def _write_script(mode, history):
             "question that only the last scenes answer. "
             "SHORT TITLE: max 50 characters before #Shorts. Best titles on this channel name the animal and the shocking action: 'The Wasp That Turns Roaches Into Zombies', 'The Goat That Defies Gravity to Climb', 'Nature's Wolverine Turns Its Bones Into Weapons'. Use 'The [animal] That [shocking verb]...' or '[Animal] Hides a Deadly Secret'; avoid plain 'This X Can Kill You'. "
             "one strong verb and a clear curiosity gap. "
+            "BEAT STRUCTURE (follow this order, about 45-55 seconds): "
+            "0-2 s: the hook (scene 1). 2-8 s: name the animal and open a curiosity loop. "
+            "Every 5-6 s: a new surprise or a sharp change of pace (a new clue, a number, a question, a contrast). "
+            "Around the middle: one direct question to the viewer ('Would you have guessed this?'). "
+            "Near the end (last 10 s): pay off the curiosity loop with the most surprising fact. "
+            "Final scene: the comment question, then 'Subscribe for more wild facts!', then the loop line. "
             "Last scene: a short question asking viewers to comment, then 'Subscribe for more wild facts!'"
         )
         if guess:
