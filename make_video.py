@@ -966,7 +966,8 @@ def make_thumbnail(data, mode, fallback_img, seed):
             lay = _text_layer(line, font, (255, 255, 255), stroke=stroke)
         layers.append(lay)
     total_h = sum(l.height for l in layers) - 18 * (len(layers) - 1)
-    y = int(H * 0.06) if short else int((H - total_h) / 2)
+    # Instagram grid crops the very top/bottom of covers, so keep the title inside the safe band
+    y = int(H * 0.24) if short else int((H - total_h) / 2)
     for lay in layers:
         x = int((W - lay.width) / 2) if short else int(W * 0.04)
         img.alpha_composite(lay, (max(0, x), y))
