@@ -909,6 +909,7 @@ def make_thumbnail(data, mode, fallback_img, seed):
         if short and clip_name:   # Short cover = first frame: a REAL photo looks trustworthy
             ok = pixabay_photo(clip_name, raw, set(), vertical=True)
         if not ok:
+            prompt += ", absolutely no text, no letters, no words, no numbers, no signs, no captions"
             ok = get_image(prompt, raw, p["gen_w"], p["gen_h"], seed, p["ratio"])
     base = WORK / "thumb_base.jpg"
     fit_cover(raw if ok else fallback_img, W, H, base)
@@ -963,7 +964,7 @@ def make_thumbnail(data, mode, fallback_img, seed):
             lay = _text_layer(line, font, (15, 15, 15), box=CAPTION_HIGHLIGHT + (255,))
             lay = lay.rotate(3, resample=Image.BICUBIC, expand=True)
         else:
-            lay = _text_layer(line, font, (255, 255, 255), stroke=stroke)
+            lay = _text_layer(line, font, (255, 255, 255), stroke=stroke, shadow=False)
         layers.append(lay)
     total_h = sum(l.height for l in layers) - 18 * (len(layers) - 1)
     # Instagram grid crops the very top/bottom of covers, so keep the title inside the safe band
